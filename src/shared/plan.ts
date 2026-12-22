@@ -107,6 +107,8 @@ export const planSchema = z.object({
   name: z.string(),
   startYear: z.number().int(),
   startAge: age,
+  /** The plan starts from today's account balances, and moves with them. `start` is what it used last. False once the owner types their own. */
+  followsAccounts: z.boolean().default(true),
   start: startSchema,
   assumptions: assumptionsSchema,
   events: z.array(planEventSchema),
@@ -138,6 +140,8 @@ export interface PlanYear {
   /** Multiply by this to get today's dollars. */
   toToday: number
   balances: PlanBalances
+  /** Homes bought in the plan. Equity is `value - owed`, and it is part of net worth. */
+  homes: { id: string; value: number; owed: number }[]
   /** Sum of balances, with mortgages and debts stored as negatives. */
   netWorth: number
   moneyIn: { salary: number; partner: number; employerMatch: number; other: number; socialSecurity: number; windfalls: number; homeSales: number; withdrawals: number }
@@ -151,6 +155,8 @@ export interface PlanYear {
   /** Net worth moves by these. Moving money between accounts, borrowing and paying down a loan do not count. */
   change: { earned: number; spent: number; assetGrowth: number }
   detail: {
+    /** Both salaries: `gross` less `pretax` and the tax that would be due on them alone. */
+    paycheck: { gross: number; pretax: number; tax: number; takeHome: number }
     taxes: { income: number; gains: number; payroll: number; state: number; earlyWithdrawal: number }
     home: { interest: number; principal: number; propertyTax: number; upkeep: number; downPayment: number; buyingAndSelling: number }
     debt: { interest: number; principal: number }
@@ -173,6 +179,23 @@ export interface Projection {
     lifetimeTaxes: number
     lifetimeInterest: number
   }
+}
+
+/** What differs from the plan in a simulated future. Anything left out goes as planned. */
+export interface Uncertainty { markets: boolean; homes: boolean; pay: boolean; costs: boolean; jobLoss: boolean }
+
+export interface Simulation {
+  runs: number
+  /** Share of runs that never ran out of money. */
+  successRate: number
+  /** Net worth percentiles per year. */
+  years: { age: number; year: number; toToday: number; p10: number; p50: number; p90: number }[]
+  /** Net worth per year in the first few runs, for drawing. */
+  samples: number[][]
+  /** The middle age at which money ran out, among the runs where it did. */
+  runsOutAt: number | null
+  /** Things some runs could not pay for, with the share of runs where they did not happen. */
+  missed: { id: string; name: string; share: number }[]
 }
 
 export interface OutcomeRange {

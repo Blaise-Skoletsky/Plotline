@@ -1,6 +1,6 @@
 import type { Holding, IsoDate } from '@shared/types'
 import { planSchema, type Plan, type PlanEvent, type PlanSeed } from '@shared/plan'
-import { newPlan } from '@shared/project'
+import { firstPlanYear, newPlan } from '@shared/project'
 import { applyBankBatch, type BankAccount, type BankBatch, type BankInvestments, type BankLiability, type BankTransaction } from './bank'
 import { addDays, addMonths, dateIn, dayOfMonth, daysBetween, monthOf, periodStart, shiftPeriod, toDays, weekday } from './dates'
 import type { Database } from './db'
@@ -548,9 +548,7 @@ export const DEMO_SALARY = 10_400_000
 
 /** A finished example, so the plan page has something to show before the owner starts their own. */
 export function demoPlan(seed: PlanSeed, today: IsoDate): Plan {
-  // Late in the year there is little of it left to plan, so the plan starts with the next one.
-  const startYear = Number(today.slice(0, 4)) + (Number(today.slice(5, 7)) >= 7 ? 1 : 0)
-  const plan = newPlan(seed, { id: 'demo-plan', name: 'My plan', startYear })
+  const plan = newPlan(seed, { id: 'demo-plan', name: 'My plan', startYear: firstPlanYear(today) })
   const homeId = 'demo-home'
   // The demo really means to buy a home, so the what-if version of that goes.
   const isHomeIdea = (event: PlanEvent): boolean => event.type === 'buyHome'

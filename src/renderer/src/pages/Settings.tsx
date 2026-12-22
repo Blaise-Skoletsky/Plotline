@@ -85,7 +85,7 @@ export function Settings() {
           <div><h2>Plaid keys</h2><p>Plaid is the service that talks to your banks. You need your own free account with them.</p></div>
           <div>
             {plaid.configured
-              ? <div className="row wrap"><span className="tag good">Keys found</span><span>{plaid.environment === 'sandbox' ? 'They are for the sandbox, which only has made-up banks.' : 'They are for production, so real banks work.'}</span></div>
+              ? <div className="row wrap"><span className="tag good">Keys found</span><span>{plaid.environment === 'sandbox' ? 'They are for the sandbox, which only has made-up banks. What you connect with them is kept apart from your real data.' : 'They are for production, so real banks work.'}</span></div>
               : <div className="row"><span className="tag warn">No keys yet</span></div>}
             <p className="muted">{plaid.configured ? 'To change them, edit' : 'Copy the client ID and secret from the Plaid dashboard into'} <code>{plaid.keysFile}</code>, then restart the app. The names are <code>PLAID_CLIENT_ID</code>, <code>PLAID_SECRET</code> and <code>PLAID_ENV</code>. {APP_NAME} never shows their values.</p>
           </div>

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { Plan } from '@shared/plan'
 import type { BudgetView, Category, Holding, Transaction } from '@shared/types'
-import { project } from '@shared/project'
+import { planFromToday, project } from '@shared/project'
 import { Button, Empty, ErrorNote, Legend, LineChart, Meter, Page, Panel } from '@ui'
 import { APP_NAME } from '@shared/brand'
 import { useApi } from '../data'
@@ -92,8 +92,10 @@ function movers(holdings: Holding[]) {
   return [...byName.values()].filter((m) => m.change !== 0).map((m) => ({ ...m, share: m.change / (m.value - m.change || 1) })).sort((a, b) => Math.abs(b.share) - Math.abs(a.share)).slice(0, 4)
 }
 
-function PlanLine({ plan }: { plan: Plan | undefined }) {
+function PlanLine({ saved }: { saved: Plan | undefined }) {
   const { go } = useNav()
+  const seed = useApi('getPlanSeed').data
+  const plan = useMemo(() => saved && seed && planFromToday(saved, seed.start, today()), [saved, seed])
   const result = useMemo(() => { try { return plan ? project(plan, null) : null } catch { return null } }, [plan])
   if (!plan || !result) return null
   const { summary, years } = result
@@ -157,7 +159,7 @@ function HomePage({ onConnect }: { onConnect: () => void }) {
         {worth.points.length > 1
           ? <LineChart ariaLabel={`Net worth ${overRange[worth.range]}`} height={228} labels={worth.labels} tipTitle={worth.titles} tipFormat={dollars} series={[{ name: 'Net worth', color: 'var(--marigold)', fill: true, values: worth.points.map((p) => p.net / 100) }]} />
           : <p className="muted">The line starts once there are balances from two days.</p>}
-        <PlanLine plan={plans.data?.[0]} />
+        <PlanLine saved={plans.data?.[0]} />
       </section>
       <ErrorNote error={error} />
 

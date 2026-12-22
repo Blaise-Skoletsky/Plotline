@@ -44,7 +44,7 @@ export function ConnectBank({ onClose, again }: { onClose: () => void; again?: C
     return (
       <Dialog title="Finish in your browser" onClose={onClose}>
         <div className="waiting"><ExternalLink size={20} /><p>Plaid opened a page in your browser. Pick your bank and sign in there. Your password goes to Plaid and your bank, never to {APP_NAME}.</p></div>
-        <p className="muted">This window updates when you finish. If you close it and finish later, the bank still shows up here.</p>
+        <p className="muted">Keep {APP_NAME} open until this window says the bank is connected. Its data can take a minute to arrive after Plaid says you are done.</p>
         <div className="dialog-foot"><ErrorNote error={cancel.error} /><Button disabled={cancel.isPending} onClick={() => cancel.mutate([])}>Cancel</Button></div>
       </Dialog>
     )

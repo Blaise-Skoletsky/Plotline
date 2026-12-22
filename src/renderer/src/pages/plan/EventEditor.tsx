@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from 'react'
 import { Trash2 } from 'lucide-react'
 import { Button, Dialog, Field, NumberInput, Panel, Switch } from '@ui'
-import type { Plan, PlanEvent } from '@shared/plan'
+import type { Plan, PlanEvent, PlanYear } from '@shared/plan'
 import { loanCost, project, WHAT_IF_EVENT } from '@shared/project'
 import { dollars } from '../../format'
 import { describeEvent, payables, specOf, type EventField, type EventOf } from './eventSpecs'
@@ -21,6 +21,9 @@ export function moveEvent(plan: Plan, id: string, age: number): Plan {
   return replaceEvent(plan, event.type === 'buyHome' && event.sellAge !== null ? { ...event, age, sellAge: Math.min(120, event.sellAge + by) } : { ...event, age })
 }
 
+/** The plan, or one what-if, as it goes with this event switched on or off. */
+const projectWith = (plan: Plan, event: PlanEvent, scenarioId: string | null, on = true) => project({ ...replaceEvent(plan, { ...event, enabled: on }), scenarios: plan.scenarios.map((s) => { const { [event.id]: _own, ...events } = s.events; return { ...s, events } }) }, scenarioId)
+
 /** Every field of an event. Edits apply at once. */
 export function EventFields({ plan, event, scenarioId, change }: { plan: Plan; event: PlanEvent; scenarioId: string | null; change: Change }) {
   const spec = specOf(event.type)
@@ -37,7 +40,7 @@ export function EventFields({ plan, event, scenarioId, change }: { plan: Plan; e
         </Field>
         {spec.fields.map((f) => <EventInput key={f.key} field={f} plan={plan} value={values[f.key]} onChange={(v) => set(f.key, v)} />)}
       </div>
-      {event.type === 'buyHome' && <HomeCost plan={plan} event={event} />}
+      {event.type === 'buyHome' && <HomeCost plan={plan} event={event} scenarioId={scenarioId} change={change} />}
       {event.type === 'payOffDebt' && <InterestSaved plan={plan} event={event} scenarioId={scenarioId} />}
     </>
   )
@@ -64,25 +67,53 @@ function EventInput({ field, plan, value, onChange }: { field: EventField; plan:
   return <Field label={field.label} hint={hint}><NumberInput value={typeof value === 'number' ? value : null} unit={field.unit === 'plain' ? 'plain' : field.unit} {...(least !== undefined && { min: least })} {...(most !== undefined && { max: most })} onChange={(v) => onChange(whole ? Math.round(v) : v)} /></Field>
 }
 
-function HomeCost({ plan, event }: { plan: Plan; event: EventOf<'buyHome'> }) {
+function HomeCost({ plan, event, scenarioId, change }: { plan: Plan; event: EventOf<'buyHome'>; scenarioId: string | null; change: Change }) {
+  const { equity, bought, rent, short, affordableAt } = useMemo(() => {
+    const { years } = projectWith(plan, event, scenarioId), without = projectWith(plan, event, scenarioId, false).years
+    const missedIn = (all: PlanYear[]) => all.flatMap((y) => y.notAffordable).find((n) => n.id === event.id)
+    const missed = missedIn(years)
+    let affordableAt: number | null = null
+    for (let age = event.age + 1; missed && affordableAt === null && age <= Math.min(plan.assumptions.endAge, event.age + 30); age++) {
+      const moved = moveEvent(plan, event.id, age), later = moved.events.find((e) => e.id === event.id)
+      if (later && !missedIn(projectWith(moved, later, scenarioId).years)) affordableAt = age
+    }
+    const first = years.find((y) => y.age === event.age)
+    const last = event.sellAge ?? plan.assumptions.endAge + 1
+    const marks = [...new Set([event.age, event.age + 5, event.age + 10, event.age + 20, event.age + event.termYears - 1])].filter((age) => age < last)
+    return {
+      equity: marks.flatMap((age) => { const home = years.find((y) => y.age === age)?.homes.find((h) => h.id === event.id); return home ? [{ age, amount: home.value - home.owed }] : [] }),
+      bought: first?.detail.home.principal ?? 0,
+      rent: ((without.find((y) => y.age === event.age)?.moneyOut.rent ?? 0) - (first?.moneyOut.rent ?? 0)) / 12,
+      short: missed?.short ?? null, affordableAt
+    }
+  }, [plan, event, scenarioId])
   const price = event.price * (1 + plan.assumptions.inflation) ** Math.max(0, event.age - plan.startAge)
   const loan = loanCost(price * (1 - event.downPayment), event.mortgageRate, event.termYears, event.extraMonthly)
   const upFront = price * (event.downPayment + event.closingCosts)
   return (
+    <>
+    {short !== null && <div className="notice row wrap"><span className="grow">You are {dollars(short)} short of the down payment and closing costs at {event.age}, so the home is not bought and nothing changes.{affordableAt !== null && ` You could afford it at ${affordableAt}.`}</span>
+      {affordableAt !== null && <Button size="sm" onClick={() => change((p) => moveEvent(p, event.id, affordableAt))}>Move it to {affordableAt}</Button>}</div>}
     <dl className="facts">
       <div><dt>Mortgage a month</dt><dd>{dollars(loan.payment + event.extraMonthly)}</dd></div>
+      {rent > 0 && <div><dt>Rent that stops, a month</dt><dd>{dollars(rent)}</dd></div>}
+      {short === null && bought > 0 && <div><dt>Mortgage payment that builds equity, a month in year one</dt><dd>{dollars(bought / 12)}</dd></div>}
       <div><dt>Interest over {loan.years} years</dt><dd>{dollars(loan.interest)}</dd></div>
       <div><dt>Due when you buy</dt><dd>{dollars(upFront)}</dd></div>
       <p className="small muted">With inflation the price is {dollars(price)} by age {event.age}. These are dollars of that year.</p>
     </dl>
+    {equity.length > 0 && <dl className="facts">
+      {equity.map((e) => <div key={e.age}><dt>Your equity at the end of age {e.age}</dt><dd>{dollars(e.amount)}</dd></div>)}
+      <p className="small muted">Equity is what the home is worth less what you owe on it. It counts in your net worth. These are dollars of each year.</p>
+    </dl>}
+    </>
   )
 }
 
 function InterestSaved({ plan, event, scenarioId }: { plan: Plan; event: EventOf<'payOffDebt'>; scenarioId: string | null }) {
   const saved = useMemo(() => {
-    const interest = (on: boolean) => project({ ...replaceEvent(plan, { ...event, enabled: on }), scenarios: plan.scenarios.map((s) => { const { [event.id]: _own, ...events } = s.events; return { ...s, events } }) }, scenarioId)
-    const paid = interest(true)
-    return { amount: interest(false).summary.lifetimeInterest - paid.summary.lifetimeInterest, short: paid.years.flatMap((y) => y.notAffordable).find((n) => n.id === event.id)?.short ?? null }
+    const paid = projectWith(plan, event, scenarioId)
+    return { amount: projectWith(plan, event, scenarioId, false).summary.lifetimeInterest - paid.summary.lifetimeInterest, short: paid.years.flatMap((y) => y.notAffordable).find((n) => n.id === event.id)?.short ?? null }
   }, [plan, event, scenarioId])
   if (saved.short !== null) return <div className="notice">You are {dollars(saved.short)} short of paying this off at {event.age}, so it does not happen.</div>
   return <dl className="facts"><div><dt>Interest saved</dt><dd>{dollars(saved.amount)}</dd></div>{saved.amount < 1 && <p className="small muted">Nothing is owed on this at age {event.age}.</p>}</dl>

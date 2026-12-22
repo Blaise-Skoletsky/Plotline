@@ -36,11 +36,12 @@ export function WhatIfs({ plan, base, items, inToday, change }: { plan: Plan; ba
         <h2>What if</h2>
         {items.map(({ scenario: s, color, projection }) => {
           const later = difference(projection, (years) => years.find((y) => y.age === retirementAge)), end = difference(projection, (years) => years.at(-1))
+          const missed = projection.years.flatMap((y) => y.notAffordable.map((n) => ({ ...n, age: y.age }))).find((n) => s.events[n.id])
           return (
             <div key={s.id} className="what-if" data-on={s.shown ? '' : undefined} data-open={openId === s.id ? '' : undefined} style={{ '--what-if': color } as CSSProperties}>
               <button type="button" className="toggle" aria-pressed={s.shown} onClick={() => edit(s.id, (o) => ({ ...o, shown: !o.shown }))}>
                 <i className="box">{s.shown && <Check size={12} strokeWidth={3.5} />}</i>
-                <span><b>{s.name}</b><span className="small num"><Difference value={later} /> at {retirementAge}, <Difference value={end} /> at {base.years.at(-1)!.age}</span></span>
+                <span><b>{s.name}</b>{missed ? <span className="small loss">{shortDollars(missed.short)} short at {missed.age}, so it does not happen</span> : <span className="small num"><Difference value={later} /> at {retirementAge}, <Difference value={end} /> at {base.years.at(-1)!.age}</span>}</span>
               </button>
               <button type="button" className="adjust" aria-expanded={openId === s.id} aria-label={`Adjust ${s.name}`} onClick={() => { setOpenId(openId === s.id ? null : s.id); if (!s.shown) edit(s.id, (o) => ({ ...o, shown: true })) }}><ChevronDown size={16} /></button>
             </div>

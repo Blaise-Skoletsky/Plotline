@@ -20,7 +20,7 @@ export const levers: Record<NumberKey, LeverSpec> = {
   retirementSpendingShare: { label: 'Living costs once retired', unit: 'percent', min: 0.4, max: 1.5, step: 0.05, hint: 'As a share of what they would have been.' },
   stateTaxRate: { label: 'State income tax', unit: 'percent', min: 0, max: 0.14, step: 0.0025 },
   cashReturn: { label: 'Interest on cash', unit: 'percent', min: 0, max: 0.08, step: 0.0025 },
-  investmentVolatility: { label: 'Market ups and downs', unit: 'percent', min: 0, max: 0.35, step: 0.01, hint: 'A US stock fund has been near 16%. It only affects the likely range.' },
+  investmentVolatility: { label: 'Market ups and downs', unit: 'percent', min: 0, max: 0.35, step: 0.01, hint: 'A US stock fund has been near 16%. It only affects simulated futures.' },
   rothPerYear: { label: 'Roth savings a year', unit: 'dollars', min: 0, max: 40_000, step: 250, hint: 'Paid from what is left after costs, while you work.' },
   emergencyMonths: { label: 'Emergency fund, in months', unit: 'plain', min: 0, max: 24, step: 1, hint: 'Filled before leftover money is invested.' }
 }

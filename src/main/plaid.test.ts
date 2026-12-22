@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { tidyName } from './plaid-map'
@@ -231,7 +231,7 @@ describe('connecting and removing a bank', () => {
     expect(opened).toEqual(['https://secure.plaid.com/hl/test'])
     expect(plaid.requests.find((r) => r.path === '/link/token/create')?.body).toMatchObject({ hosted_link: {}, products: ['transactions'], transactions: { days_requested: 730 } })
     core.close()
-    expect(readFileSync(join(dataDir, 'live.db')).includes('access-1')).toBe(false)
+    expect(readFileSync(join(dataDir, 'sandbox.db')).includes('access-1')).toBe(false)
   })
 
   it('signs in to the same bank again without adding a new one', async () => {
@@ -267,6 +267,20 @@ describe('connecting and removing a bank', () => {
     plaid.linkSessions = [left]
     expect(await core.connectBank()).toEqual({ type: 'cancelled' })
     expect(await core.listConnections()).toEqual([])
+  })
+
+  it('keeps made-up banks in a file of their own, apart from real accounts', async () => {
+    const { core, dataDir, plaid } = await connected()
+    expect(await core.listConnections()).toHaveLength(1)
+    writeFileSync(join(dataDir, '.env'), 'PLAID_CLIENT_ID=test-client\nPLAID_SECRET=test-secret-value\nPLAID_ENV=production\n')
+    expect(await core.listConnections()).toEqual([])
+    expect((await core.listTransactions({})).total).toBe(0)
+    const before = plaid.requests.length
+    expect(await core.sync()).toMatchObject({ connections: 0 })
+    expect(plaid.requests).toHaveLength(before)
+    await expect(core.connectSandboxBank()).rejects.toThrow('sandbox')
+    writeFileSync(join(dataDir, '.env'), 'PLAID_CLIENT_ID=test-client\nPLAID_SECRET=test-secret-value\nPLAID_ENV=sandbox\n')
+    expect(await core.listConnections()).toHaveLength(1)
   })
 
   it('never stores a login it cannot encrypt', async () => {

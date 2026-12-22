@@ -6,6 +6,7 @@
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { _electron } from 'playwright'
+import { sandboxFolder } from './sandbox-folder.mjs'
 
 const args = process.argv.slice(2)
 const flag = (name, fallback) => args.find((a) => a.startsWith(`--${name}=`))?.split('=').slice(1).join('=') ?? fallback
@@ -17,7 +18,8 @@ const chosen = args.filter((a) => !a.startsWith('--'))
 const shots = resolve('.shots', out)
 mkdirSync(shots, { recursive: true })
 
-const app = await _electron.launch({ args: [join(out, 'main/index.js')], env: { ...process.env, APP_DATA_DIR: resolve(flag('data', join('.shots', out, 'data'))) } })
+const folder = sandboxFolder('shots', out)
+const app = await _electron.launch({ ...folder.launch, env: { ...process.env, APP_DATA_DIR: resolve(flag('data', join('.shots', out, 'data'))) } })
 const page = await app.firstWindow()
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
@@ -32,4 +34,5 @@ for (const route of chosen.length ? chosen : all) {
   console.log(file)
 }
 await app.close()
+folder.remove()
 if (errors.length) { console.error([...new Set(errors)].join('\n')); process.exit(1) }

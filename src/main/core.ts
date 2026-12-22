@@ -37,14 +37,17 @@ export function createCore({ dataDir, desktop, clock = () => new Date(), fetch, 
   const today = (): IsoDate => localToday(clock())
   const now = (): string => clock().toISOString()
   const settings = new SettingsStore(dataDir, clock().getFullYear())
-  const open = new Map<Profile, Database>()
+  const open = new Map<string, Database>()
   const banks = new Banks({ desktop, today, now, fetch, pollEvery })
 
   function db(): Database {
     const { profile } = settings
-    let database = open.get(profile)
+    const plaid = banks.status()
+    // Made-up banks get a file of their own, so they never mix with real accounts and their logins never meet the wrong keys.
+    const name = profile === 'live' && plaid.configured && plaid.environment === 'sandbox' ? 'sandbox' : profile
+    let database = open.get(name)
     if (!database) {
-      const path = join(dataDir, `${profile}.db`)
+      const path = join(dataDir, `${name}.db`)
       database = new Database(path)
       // A demo made by an older version of the generator is made again from scratch.
       if (profile === 'demo' && database.getMeta('demo_through') !== null && database.getMeta('demo_version') !== DEMO_VERSION) {
@@ -52,7 +55,7 @@ export function createCore({ dataDir, desktop, clock = () => new Date(), fetch, 
         for (const suffix of ['', '-wal', '-shm']) rmSync(path + suffix, { force: true })
         database = new Database(path)
       }
-      open.set(profile, database)
+      open.set(name, database)
       if (profile === 'demo') openDemo(database)
       // Subscriptions can stop just by time passing.
       refreshRecurring(database, today())

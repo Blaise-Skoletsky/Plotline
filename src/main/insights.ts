@@ -106,6 +106,8 @@ export function getPlanSeed(db: Database, settings: Settings, today: IsoDate): P
   for (const a of db.all<{ id: string; kind: string; subtype: string; balance: number }>('SELECT id, kind, subtype, balance FROM accounts WHERE hidden = 0')) {
     const dollars = a.balance / 100
     if (a.kind === 'cash') start.cash += dollars
+    // Below zero it is money owed, which listDebts has.
+    else if (a.balance <= 0) continue
     else if (a.kind === 'investment') {
       const treatment = taxTreatment(a.subtype)
       start[treatment] += dollars
@@ -114,7 +116,7 @@ export function getPlanSeed(db: Database, settings: Settings, today: IsoDate): P
         const { gain } = db.get<{ gain: number }>('SELECT COALESCE(SUM(value - COALESCE(cost_basis, value)), 0) AS gain FROM holdings WHERE account_id = ?', a.id)!
         start.taxableBasis += dollars - gain / 100
       }
-    } else if (a.balance > 0) start.otherAssets += dollars
+    } else start.otherAssets += dollars
   }
 
   const debts = listDebts(db).filter((d) => d.owed > 0).map((d) => {
@@ -125,6 +127,10 @@ export function getPlanSeed(db: Database, settings: Settings, today: IsoDate): P
     const minimum = d.minimumPayment ?? Math.max(d.owed * 0.02, 2500)
     return { id: d.accountId, name: d.name, balance: d.owed / 100, rate: d.apr ?? 0, monthlyPayment: Math.round(Math.max(minimum, count ? paid / count : 0)) / 100 }
   })
+  if (start.cash < 0) {
+    debts.push({ id: 'overdrawn', name: 'Overdrawn accounts', balance: -start.cash, rate: 0, monthlyPayment: -start.cash })
+    start.cash = 0
+  }
   const cents = (dollars: number): number => Math.round(dollars * 100) / 100
   const yearlyNet = netPay * 12
   return {

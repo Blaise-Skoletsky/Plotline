@@ -1,16 +1,17 @@
 /**
  * Proves the live path: connects a Plaid sandbox bank inside the built app, syncs twice, checks the data, then removes the bank.
  *   npx electron-vite build --outDir out-data && node scripts/live-check.mjs [--out=out-data]
- * Uses the keys in .env and a data folder of its own. Prints counts only. Exits 1 if a check fails.
+ * Uses the keys in .env.sandbox and a data folder of its own. Prints counts only. Exits 1 if a check fails.
  */
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { _electron } from 'playwright'
+import { sandboxFolder } from './sandbox-folder.mjs'
 
 const out = process.argv.find((a) => a.startsWith('--out='))?.slice(6) ?? 'out-data'
-const dataDir = mkdtempSync(join(tmpdir(), 'plotline-live-'))
-const app = await _electron.launch({ args: [join(out, 'main/index.js')], env: { ...process.env, APP_DATA_DIR: dataDir } })
+const folder = sandboxFolder('live', out)
+const dataDir = folder.dir
+const app = await _electron.launch(folder.launch)
 const failures = []
 const check = (name, passed) => { console.log(`${passed ? 'ok  ' : 'FAIL'} ${name}`); if (!passed) failures.push(name) }
 const count = (items, key) => Object.entries(Object.groupBy(items, key)).map(([k, v]) => `${k} ${v.length}`).join(', ')
@@ -69,11 +70,11 @@ try {
   check('the transactions are unchanged', after.total === all.total && after.rows.find((t) => t.id === edited.id)?.notes === 'mine')
 
   const token = Buffer.from('access-sandbox')
-  check('no readable login is on disk', ['live.db', 'live.db-wal'].every((f) => { try { return !readFileSync(join(dataDir, f)).includes(token) } catch { return true } }))
+  check('no readable login is on disk', ['sandbox.db', 'sandbox.db-wal'].every((f) => { try { return !readFileSync(join(dataDir, f)).includes(token) } catch { return f.endsWith('-wal') } }))
   await call('removeConnection', connections[0].id)
   check('removing the bank clears its data', (await call('listAccounts')).length === 0 && (await call('listTransactions', {})).total === 0)
 } finally {
   await app.close()
-  rmSync(dataDir, { recursive: true, force: true })
+  folder.remove()
 }
 if (failures.length) process.exit(1)

@@ -104,3 +104,16 @@
 .year-detail { display: grid; gap: 20px 32px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); padding: 10px 0 16px; } .year-detail h3 { margin-bottom: 6px; } .year-detail dl { margin: 0; }
 .year-detail dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; } .year-detail dd { margin: 0; font-variant-numeric: tabular-nums; } .year-detail .total { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 5px; font-weight: 640; }
 .first-plan { display: grid; gap: 16px; max-width: 340px; margin: 0 auto; padding-bottom: 36px; }
+
+/* Money each year */
+.by-year > header { flex-wrap: wrap; } .by-year section { margin-top: 20px; } .by-year section > h3 { margin-bottom: 10px; font-size: 15px; }
+.year-pick { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 14px; } .year-pick label { font-variant-numeric: tabular-nums; } .year-pick b { font-size: 16px; }
+.flow-cards { display: grid; gap: 22px 32px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+.flow-card { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; min-width: 0; } .flow-card .name { font-weight: 560; color: var(--ink-2); } .flow-card > b { font-size: 22px; font-weight: 640; letter-spacing: -.02em; line-height: 1.25; }
+.flow-card svg { display: block; touch-action: pan-y; } .flow-card text { font-size: 11.5px; fill: var(--ink-3); } .flow-card .grid { stroke: var(--line); } .flow-card .zero { stroke: var(--ink-3); } .flow-card .here { fill: var(--ink); }
+.flow-card .note { min-height: 1.45em; margin-top: 2px; }
+.by-year > p { margin-top: 18px; }
+
+/* Simulated futures */
+.varies { display: grid; gap: 12px 24px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); } .varies .check { align-items: flex-start; cursor: pointer; }
+.verdict { font-size: 17px; text-wrap: pretty; } .simulate tr[aria-current] { background: var(--wash); } .panel.simulate .table :is(th, td):first-child { padding-left: 10px; } .panel.simulate .table :is(th, td):last-child { padding-right: 10px; } .simulate .year-table > p { margin-top: 10px; }

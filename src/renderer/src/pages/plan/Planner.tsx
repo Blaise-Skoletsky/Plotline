@@ -1,15 +1,17 @@
 import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Plus, Redo2, Undo2 } from 'lucide-react'
 import { ErrorNote, Segmented } from '@ui'
-import type { OutcomeRange, Plan, Projection } from '@shared/plan'
-import { outcomeRange, project } from '@shared/project'
-import { dollars, shortDollars } from '../../format'
+import type { OutcomeRange, Plan, PlanStart, Projection } from '@shared/plan'
+import { outcomeRange, planFromToday, project } from '@shared/project'
+import { dollars, shortDollars, today } from '../../format'
 import { createEvent, eventTypes, scenarioColor, specOf } from './eventSpecs'
 import { EventDrawer, EventList, moveEvent, RetirementDrawer } from './EventEditor'
 import { Levers } from './Levers'
 import { LifeLine, RETIREMENT, type ShownLine } from './LifeLine'
 import { Menu, MenuItem } from './Menu'
+import { MoneyByYear } from './MoneyByYear'
 import { usePlanEditor, type Change } from './usePlanEditor'
+import { Simulate } from './Simulate'
 import { Views } from './Views'
 import { WhatIfs, type WhatIf } from './WhatIfs'
 import './plan.css'
@@ -28,8 +30,9 @@ function useOutcomes(plan: Plan): OutcomeRange | null {
   return outcomes
 }
 
-export function Planner({ saved, menu }: { saved: Plan; menu: (plan: Plan, change: Change) => ReactNode }) {
-  const { plan, change, undo, redo, canUndo, canRedo, error } = usePlanEditor(saved)
+export function Planner({ saved, accounts, menu }: { saved: Plan; accounts: PlanStart; menu: (plan: Plan, change: Change) => ReactNode }) {
+  const { plan: edited, change, undo, redo, canUndo, canRedo, error } = usePlanEditor(saved)
+  const plan = useMemo(() => planFromToday(edited, accounts, today()), [edited, accounts])
   const [dollarsOf, setDollarsOf] = useState<'today' | 'future'>(() => (localStorage.getItem(DOLLARS_KEY) === 'future' ? 'future' : 'today'))
   const [openId, setOpenId] = useState<string | null>(null)
   const inToday = dollarsOf === 'today'
@@ -42,6 +45,7 @@ export function Planner({ saved, menu }: { saved: Plan; menu: (plan: Plan, chang
 
   const openEvent = plan.events.find((e) => e.id === openId)
   const ownerScenario = openEvent && !openEvent.enabled ? (plan.scenarios.find((s) => s.events[openEvent.id])?.id ?? null) : null
+  const dollarsSwitch = <Segmented label="Dollars" value={dollarsOf} options={[{ value: 'today', label: "Today's dollars" }, { value: 'future', label: 'Future dollars' }]} onChange={(v) => { setDollarsOf(v); localStorage.setItem(DOLLARS_KEY, v) }} />
   const addEvent = (look: 'onDark' | 'plain') => (
     <Menu look={look} label={<><Plus size={16} />Add event</>} name="Add an event" wide>
       {eventTypes.map((type) => { const { icon: Icon, label } = specOf(type); return <MenuItem key={type} onPick={() => { const event = createEvent(plan, type, { enabled: true }); change((p) => ({ ...p, events: [...p.events, event] })); setOpenId(event.id) }}><Icon size={16} /><span>{label}</span></MenuItem> })}
@@ -53,10 +57,10 @@ export function Planner({ saved, menu }: { saved: Plan; menu: (plan: Plan, chang
       <header className="plan-head">
         <div className="plan-width">
           <div className="plan-bar">
-            {menu(plan, change)}
+            {menu(edited, change)}
             <button type="button" className="btn on-dark icon" aria-label="Undo" disabled={!canUndo} onClick={undo}><Undo2 size={17} /></button>
             <button type="button" className="btn on-dark icon" aria-label="Redo" disabled={!canRedo} onClick={redo}><Redo2 size={17} /></button>
-            <Segmented label="Dollars" value={dollarsOf} options={[{ value: 'today', label: "Today's dollars" }, { value: 'future', label: 'Future dollars' }]} onChange={(v) => { setDollarsOf(v); localStorage.setItem(DOLLARS_KEY, v) }} />
+            {dollarsSwitch}
             {addEvent('onDark')}
           </div>
           <Summary plan={plan} base={base} outcomes={outcomes} inToday={inToday} />
@@ -70,12 +74,14 @@ export function Planner({ saved, menu }: { saved: Plan; menu: (plan: Plan, chang
         <div className="plan-width plan-body">
           <ErrorNote error={error} />
           <WhatIfs plan={plan} base={base} items={items} inToday={inToday} change={change} />
-          <Levers plan={plan} change={change} />
+          <Levers plan={plan} accounts={accounts} change={change} />
         </div>
       </div>
       <div className="plan-width plan-body">
+        <MoneyByYear years={settled.years} inToday={inToday} dollarsSwitch={dollarsSwitch} />
         <EventList plan={plan} change={change} onOpen={setOpenId} add={addEvent('plain')} />
-        <Views projection={settled} range={outcomes} inToday={inToday} />
+        <Simulate plan={plan} inToday={inToday} />
+        <Views projection={settled} inToday={inToday} />
         <p className="small muted">This is an estimate. It uses the 2026 and 2027 federal tax tables, raised with inflation after that, and it cannot know what markets or laws will do.</p>
       </div>
       {openId === RETIREMENT && <RetirementDrawer plan={plan} change={change} onClose={() => setOpenId(null)} />}
@@ -94,6 +100,7 @@ function Summary({ plan, base, outcomes, inToday }: { plan: Plan; base: Projecti
   return (
     <div className="plan-summary" aria-live="polite">
       <p className="sentence">
+        You start with <b>{shortDollars(base.startNetWorth)}</b>, {plan.followsAccounts ? 'your net worth today' : 'the starting point you typed'}.{' '}
         You retire at <b>{retirement.age}</b> with <b>{shortDollars(retirement.netWorth * (inToday ? retirement.toToday : 1))}</b>.{' '}
         {optional === null ? 'Your savings never grow enough to make work optional. ' : optional > retirement.age ? <>Your savings are not enough to make work optional until <b>{optional}</b>. </> : <>Work is optional from <b>{optional}</b>. </>}
         {runsOutAt === null ? <>The money lasts to <b>{last.age}</b></> : <>The money runs out at <b className="bad">{runsOutAt}</b></>}

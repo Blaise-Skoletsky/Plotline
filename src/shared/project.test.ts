@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { assumptionsSchema, planEventSchema, planSchema, type Assumptions, type Plan, type PlanEvent, type PlanSeed, type PlanStart, type PlanYear } from './plan'
-import { adoptScenario, deleteScenario, loanCost, monthlyPayment, newPlan, outcomeRange, project } from './project'
+import { adoptScenario, deleteScenario, loanCost, monthlyPayment, newPlan, newSavings, outcomeRange, planFromToday, project, simulate } from './project'
 
 const nothing: Assumptions = {
   retirementAge: 65, endAge: 60, filingStatus: 'single', stateTaxRate: 0, inflation: 0, salary: 0, salaryGrowth: 0, monthlySpending: 0, spendingGrowth: 0,
@@ -9,7 +9,7 @@ const nothing: Assumptions = {
 }
 const empty: PlanStart = { cash: 0, taxable: 0, taxableBasis: 0, pretax: 0, roth: 0, otherAssets: 0, debts: [] }
 function plan(assumptions: Partial<Assumptions> = {}, events: PlanEvent[] = [], start: Partial<PlanStart> = {}, startAge = 30): Plan {
-  return { id: 'p', name: 'Test', startYear: 2027, startAge, start: { ...empty, ...start }, assumptions: { ...nothing, ...assumptions }, events, scenarios: [] }
+  return { id: 'p', name: 'Test', startYear: 2027, startAge, followsAccounts: false, start: { ...empty, ...start }, assumptions: { ...nothing, ...assumptions }, events, scenarios: [] }
 }
 const home: Extract<PlanEvent, { type: 'buyHome' }> = {
   id: 'home', name: 'Home', type: 'buyHome', age: 30, enabled: true, price: 400_000, downPayment: 0.2, closingCosts: 0, mortgageRate: 0.06, termYears: 30, extraMonthly: 0,
@@ -123,6 +123,18 @@ describe('homes and debts', () => {
     expect(sale.balances.homes).toBe(0)
     expect(sale.balances.mortgages).toBe(0)
     expect(sale.moneyIn.homeSales).toBeCloseTo(price * 0.94 + at(years, 39).balances.mortgages, 2)
+  })
+
+  test('equity counts in net worth, and swapping rent for a mortgage only costs what does not build it', () => {
+    const p = plan({ monthlyRent: 1_500 }, [{ ...home, age: 31, appreciation: 0.03, propertyTax: 0.01, upkeep: 0.01 }], { cash: 1_000_000 })
+    const { years } = project(p, null)
+    const before = at(years, 31), y = at(years, 32), [owned] = y.homes
+    expect(owned!.value - owned!.owed).toBeCloseTo(y.balances.homes + y.balances.mortgages, 6)
+    expect(y.netWorth).toBeCloseTo(y.balances.cash + owned!.value - owned!.owed, 6)
+    expect(y.moneyOut.rent).toBe(0)
+    expect(before.homes[0]!.owed - owned!.owed).toBeCloseTo(y.detail.home.principal, 6)
+    const { interest, propertyTax, upkeep } = y.detail.home
+    expect(y.netWorth - before.netWorth).toBeCloseTo(before.homes[0]!.value * 0.03 - interest - propertyTax - upkeep, 6)
   })
 
   test('a down payment nobody can pay is reported and the home is not bought', () => {
@@ -344,5 +356,92 @@ describe('range of outcomes', () => {
     const tight = outcomeRange(plan({ monthlySpending: 3_300, inflation: 0 }, [], { roth: 600_000 }), null, { runs: 400, seed: 1 }).successRate
     expect(tight).toBeGreaterThan(0.02)
     expect(tight).toBeLessThan(0.98)
+  })
+})
+
+describe('simulated futures', () => {
+  const none = { markets: false, homes: false, pay: false, costs: false, jobLoss: false }
+  const owner = () => plan({ salary: 90_000, salaryGrowth: 0.03, monthlySpending: 2_500, monthlyRent: 1_500, inflation: 0.025, pretaxRate: 0.06, employerMatchRate: 0.04, investmentReturn: 0.06, investLeftover: 0.8 }, [{ ...home, age: 33, appreciation: 0.03 }], { cash: 150_000 })
+  const spreadAtEnd = (vary: typeof none, p = owner()) => { const end = simulate(p, null, { runs: 200, seed: 3, vary }).years.at(-1)!; return end.p90 - end.p10 }
+
+  test('with nothing left to chance every run is the plan', () => {
+    const p = owner(), { years } = project(p, null), result = simulate(p, null, { runs: 4, seed: 1, vary: none })
+    for (const run of result.samples) run.forEach((v, i) => expect(v).toBeCloseTo(years[i]!.netWorth, 4))
+  })
+
+  test('each kind of luck spreads the outcomes on its own', () => {
+    for (const key of ['markets', 'homes', 'pay', 'costs', 'jobLoss'] as const) expect(spreadAtEnd({ ...none, [key]: true }), key).toBeGreaterThan(1_000)
+    expect(spreadAtEnd({ ...none, homes: true }, { ...owner(), events: [] })).toBe(0)
+  })
+
+  test('losing a job only ever hurts', () => {
+    const p = owner(), planned = project(p, null).summary.netWorthAtEnd
+    const { samples } = simulate(p, null, { runs: 60, seed: 3, vary: { ...none, jobLoss: true } })
+    for (const run of samples) expect(run.at(-1)!).toBeLessThanOrEqual(planned + 0.01)
+  })
+
+  test('says how often a home is out of reach and when money runs out', () => {
+    const all = { markets: true, homes: true, pay: true, costs: true, jobLoss: true }
+    const tight = simulate(plan({}, [{ ...home, age: 35 }], { taxable: 80_000, taxableBasis: 80_000 }), null, { runs: 200, seed: 1, vary: all })
+    expect(tight.missed[0]).toMatchObject({ id: 'home', name: 'Home' })
+    expect(tight.missed[0]!.share).toBeGreaterThan(0.1)
+    expect(tight.missed[0]!.share).toBeLessThan(0.9)
+    const broke = simulate(plan({ monthlySpending: 1_000 }, [], { cash: 30_000 }), null, { runs: 50, seed: 1, vary: none })
+    expect(broke).toMatchObject({ successRate: 0, runsOutAt: 32 })
+  })
+})
+
+describe('starting from today', () => {
+  const now = { ...seed.start, cash: 50_000 }
+  test('a plan that follows the accounts starts from what they hold now', () => {
+    const p = planFromToday(starter(), now, '2026-12-22')
+    expect(project(p, null).startNetWorth).toBe(50_000 + 12_000 + 21_000 + 6_000 + 9_000 - 14_000)
+    expect(p).toMatchObject({ startYear: 2027, startAge: starter().startAge })
+  })
+  test('its first year and age move along with time', () => {
+    expect(planFromToday(starter(), now, '2028-08-01')).toMatchObject({ startYear: 2029, startAge: starter().startAge + 2 })
+  })
+  test('a typed starting point stays as typed', () => {
+    const typed = { ...starter(), followsAccounts: false }
+    expect(planFromToday(typed, now, '2028-08-01')).toBe(typed)
+  })
+  test('plans saved before this existed follow the accounts', () => {
+    const { followsAccounts: _, ...old } = starter()
+    expect(planSchema.parse(old).followsAccounts).toBe(true)
+  })
+})
+
+describe('paychecks', () => {
+  test('take-home pay is salary less the 401(k) and the tax on that salary alone', () => {
+    const work = { salary: 95_000, pretaxRate: 0.06, monthlySpending: 2_000 }
+    const only = project(plan(work), null).years[0]!
+    expect(only.detail.paycheck).toMatchObject({ gross: 95_000, pretax: 5_700, tax: expect.closeTo(only.moneyOut.taxes, 2) })
+    expect(only.detail.paycheck.takeHome).toBeCloseTo(95_000 - 5_700 - only.moneyOut.taxes, 2)
+    const windfall: PlanEvent = { id: 'w', type: 'windfall', name: 'Bonus', age: 30, enabled: true, amount: 200_000, taxable: true, investShare: 1 }
+    const withWindfall = project(plan(work, [windfall]), null).years[0]!
+    expect(withWindfall.moneyOut.taxes).toBeGreaterThan(only.moneyOut.taxes + 20_000)
+    expect(withWindfall.detail.paycheck.takeHome).toBeCloseTo(only.detail.paycheck.takeHome, 2)
+  })
+  test('there is no paycheck in retirement', () => {
+    const years = project(plan({ salary: 95_000, retirementAge: 60, monthlySpending: 1_000 }), null).years
+    expect(years.find((y) => y.age === 59)!.detail.paycheck.takeHome).toBeGreaterThan(0)
+    expect(years.find((y) => y.age === 60)!.detail.paycheck).toEqual({ gross: 0, pretax: 0, tax: 0, takeHome: 0 })
+  })
+})
+
+describe('new savings', () => {
+  const total = (o: Record<string, number>) => Object.values(o).reduce((t, v) => t + v, 0)
+  test('money the law moves out of a 401(k) is not counted as investing or as spending savings', () => {
+    const y = project(plan({ monthlySpending: 500, retirementAge: 40, investLeftover: 1 }, [], { pretax: 2_000_000 }, 76), null).years[0]!
+    expect(y.detail.savedTo.taxable).toBeGreaterThan(10_000)
+    const { invested, taken, cash } = newSavings(y)
+    expect(total(invested) + cash).toBeCloseTo(0, 6)
+    // What is really used is what pays for living and taxes.
+    expect(total(taken)).toBeCloseTo(6_000 + y.moneyOut.taxes, 2)
+  })
+  test('while working it is everything saved', () => {
+    const y = project(plan({ salary: 95_000, pretaxRate: 0.06, employerMatchRate: 0.04, monthlySpending: 2_000, investLeftover: 1 }), null).years[0]!
+    expect(total(newSavings(y).invested) + newSavings(y).cash).toBeCloseTo(y.moneyOut.saved, 2)
+    expect(total(newSavings(y).taken)).toBe(0)
   })
 })

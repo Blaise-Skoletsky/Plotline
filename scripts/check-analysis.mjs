@@ -2,14 +2,14 @@
  * Drives the budgeting and analysis pages of a build with fresh demo data and checks what the screen says.
  *   node scripts/check-analysis.mjs [--out=out-analysis]
  */
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron } from 'playwright'
+import { sandboxFolder } from './sandbox-folder.mjs'
 
 const out = process.argv.find((a) => a.startsWith('--out='))?.slice(6) ?? 'out-analysis'
-const data = mkdtempSync(join(tmpdir(), 'plotline-check-'))
-const app = await _electron.launch({ args: [join(out, 'main/index.js')], env: { ...process.env, APP_DATA_DIR: data } })
+const folder = sandboxFolder('check', out)
+const data = folder.dir
+const app = await _electron.launch(folder.launch)
 const page = await app.firstWindow()
 page.setDefaultTimeout(8000)
 const errors = []
@@ -97,5 +97,5 @@ try {
   await page.keyboard.press('Escape')
   await page.locator('dialog.drawer').waitFor({ state: 'detached' })
   check('a holding opens and closes', true)
-} catch (error) { errors.push(error.message); console.error(error.message) } finally { await app.close(); rmSync(data, { recursive: true, force: true }) }
+} catch (error) { errors.push(error.message); console.error(error.message) } finally { await app.close(); folder.remove() }
 if (errors.length) { console.error([...new Set(errors)].join('\n')); process.exit(1) }

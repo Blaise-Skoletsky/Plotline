@@ -1,8 +1,7 @@
 import { useId, useRef } from 'react'
 import { X } from 'lucide-react'
 import { Button, Field, NumberInput, Panel } from '@ui'
-import type { Assumptions, Plan } from '@shared/plan'
-import { useApi } from '../../data'
+import type { Assumptions, Plan, PlanStart } from '@shared/plan'
 import { filingStatuses, levers, mainLevers, moreLevers, type NumberKey } from './leverSpecs'
 import type { Change } from './usePlanEditor'
 
@@ -25,7 +24,7 @@ export function Lever({ name, value, onChange, planValue, onReset }: { name: Num
   )
 }
 
-export function Levers({ plan, change }: { plan: Plan; change: Change }) {
+export function Levers({ plan, accounts, change }: { plan: Plan; accounts: PlanStart; change: Change }) {
   const a = plan.assumptions
   const set = <K extends keyof Assumptions>(key: K, value: Assumptions[K]) => change((p) => ({ ...p, assumptions: { ...p.assumptions, [key]: value } }), `lever:${key}`)
   const lever = (key: NumberKey) => <Lever key={key} name={key} value={a[key]} onChange={(v) => set(key, v)} />
@@ -41,7 +40,7 @@ export function Levers({ plan, change }: { plan: Plan; change: Change }) {
           <fieldset><legend>Markets and taxes</legend>{moreLevers.slice(4).map(lever)}
             <Field label="Filing status"><select className="input" value={a.filingStatus} onChange={(e) => { const next = filingStatuses.find((f) => f.value === e.target.value); if (next) set('filingStatus', next.value) }}>{filingStatuses.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}</select></Field>
           </fieldset>
-          <StartingPoint plan={plan} change={change} />
+          <StartingPoint plan={plan} accounts={accounts} change={change} />
         </div>
       </details>
     </Panel>
@@ -50,23 +49,26 @@ export function Levers({ plan, change }: { plan: Plan; change: Change }) {
 
 const balances = [['cash', 'Cash'], ['taxable', 'Taxable investments'], ['taxableBasis', 'What those cost'], ['pretax', '401(k) and similar'], ['roth', 'Roth'], ['otherAssets', 'Home, car and other']] as const
 
-function StartingPoint({ plan, change }: { plan: Plan; change: Change }) {
-  const seed = useApi('getPlanSeed').data
-  const { start } = plan
+/** Typing a balance keeps the rest as shown and stops the plan from following the accounts. */
+function StartingPoint({ plan, accounts, change }: { plan: Plan; accounts: PlanStart; change: Change }) {
+  const { start, startYear, startAge, followsAccounts } = plan
+  const type = (edit: (start: PlanStart) => PlanStart, key: string) => change((p) => ({ ...p, startYear, startAge, followsAccounts: false, start: edit(p.followsAccounts ? start : p.start) }), `start:${key}`)
   return (
     <fieldset className="starting">
       <legend>Where you start in {plan.startYear}</legend>
       <div className="lever"><label htmlFor="plan-start-age">Your age</label>
-        <NumberInput id="plan-start-age" value={plan.startAge} min={0} max={plan.assumptions.endAge - 1} onChange={(v) => change((p) => ({ ...p, startAge: Math.round(v) }), 'start:age')} /></div>
+        <NumberInput id="plan-start-age" value={plan.startAge} min={0} max={plan.assumptions.endAge - 1} onChange={(v) => change((p) => ({ ...p, startYear, startAge: Math.round(v) }), 'start:age')} /></div>
       {balances.map(([key, label]) => (
         <div className="lever" key={key}><label htmlFor={`plan-${key}`}>{label}</label>
-          <NumberInput id={`plan-${key}`} unit="dollars" min={0} value={start[key]} onChange={(v) => change((p) => ({ ...p, start: { ...p.start, [key]: v } }), `start:${key}`)} /></div>
+          <NumberInput id={`plan-${key}`} unit="dollars" min={0} value={start[key]} onChange={(v) => type((s) => ({ ...s, [key]: v }), key)} /></div>
       ))}
       {start.debts.map((d) => (
         <div className="lever" key={d.id}><label htmlFor={`plan-${d.id}`}>{d.name}, owed</label>
-          <NumberInput id={`plan-${d.id}`} unit="dollars" min={0} value={d.balance} onChange={(v) => change((p) => ({ ...p, start: { ...p.start, debts: p.start.debts.map((o) => (o.id === d.id ? { ...o, balance: v } : o)) } }), `start:${d.id}`)} /></div>
+          <NumberInput id={`plan-${d.id}`} unit="dollars" min={0} value={d.balance} onChange={(v) => type((s) => ({ ...s, debts: s.debts.map((o) => (o.id === d.id ? { ...o, balance: v } : o)) }), d.id)} /></div>
       ))}
-      {seed && <Button size="sm" onClick={() => change((p) => ({ ...p, start: seed.start }))}>Use today's balances from my accounts</Button>}
+      {followsAccounts
+        ? <p className="small muted">These come from your accounts and change when they do. Type over one to use your own numbers instead.</p>
+        : <Button size="sm" onClick={() => change((p) => ({ ...p, followsAccounts: true, start: accounts }))}>Start from my accounts again</Button>}
     </fieldset>
   )
 }

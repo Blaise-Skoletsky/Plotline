@@ -1,14 +1,14 @@
 import { Fragment, useMemo, useState } from 'react'
 import { scaleLinear } from 'd3-scale'
 import { ChevronRight } from 'lucide-react'
-import { ColumnChart, Legend, LineChart, Panel, Segmented, Tip, useWidth } from '@ui'
-import type { OutcomeRange, PlanBalances, PlanYear, Projection } from '@shared/plan'
-import { dollars, percent, shortDollars } from '../../format'
+import { ColumnChart, Legend, Panel, Segmented, Tip, useWidth } from '@ui'
+import type { PlanBalances, PlanYear, Projection } from '@shared/plan'
+import { dollars, shortDollars } from '../../format'
 
-type View = 'parts' | 'flow' | 'range' | 'years'
-const views = [{ value: 'parts', label: "What it's made of" }, { value: 'flow', label: 'Money in and out' }, { value: 'range', label: 'Likely range' }, { value: 'years', label: 'Year by year' }] as const
+type View = 'parts' | 'flow' | 'years'
+const views = [{ value: 'parts', label: "What it's made of" }, { value: 'flow', label: 'Money in and out' }, { value: 'years', label: 'Year by year' }] as const
 
-export function Views({ projection, range, inToday }: { projection: Projection; range: OutcomeRange | null; inToday: boolean }) {
+export function Views({ projection, inToday }: { projection: Projection; inToday: boolean }) {
   const [view, setView] = useState<View>('parts')
   const [openAge, setOpenAge] = useState<number | null>(null)
   const { years } = projection
@@ -17,7 +17,6 @@ export function Views({ projection, range, inToday }: { projection: Projection; 
     <Panel title="Your plan over time" actions={<Segmented label="View" value={view} options={views} onChange={setView} />} className="views">
       {view === 'parts' && <Parts years={years} scale={scale} />}
       {view === 'flow' && <Flow years={years} scale={scale} onPick={(age) => { setOpenAge(age); setView('years') }} />}
-      {view === 'range' && <Range years={years} range={range} scale={scale} />}
       {view === 'years' && <YearTable projection={projection} scale={scale} openAge={openAge} setOpenAge={setOpenAge} />}
     </Panel>
   )
@@ -91,20 +90,6 @@ function Flow({ years, scale, onPick }: { years: PlanYear[]; scale: Scale; onPic
   )
 }
 
-function Range({ years, range, scale }: { years: PlanYear[]; range: OutcomeRange | null; scale: Scale }) {
-  if (!range || range.years.length !== years.length) return <div style={{ height: 300 }} />
-  const pick = (key: 'p10' | 'p50' | 'p90') => range.years.map((r, i) => r[key] * scale(years[i]!))
-  return (
-    <div className="stack">
-      <LineChart height={300} ariaLabel="Likely range of net worth by age" labels={years.map((y) => String(y.age))} fromZero tipTitle={(i) => ageLabel(years[i]!)}
-        band={{ low: pick('p10'), high: pick('p90'), color: 'var(--c1)' }} tipFormat={dollars}
-        series={[{ name: 'Middle market', color: 'var(--c1)', values: pick('p50') }, { name: 'Steady growth, as planned', color: 'var(--ink-3)', values: years.map((y) => y.netWorth * scale(y)), dashed: true }]}
-        tipExtra={(i) => <div className="small muted">8 in 10 land between {shortDollars(pick('p10')[i]!)} and {shortDollars(pick('p90')[i]!)}</div>} />
-      <p className="muted">Real markets rise and fall. This runs your plan through 500 made-up markets. The money lasts in {percent(range.successRate, 0)} of them, and 8 in 10 end inside the shaded band.</p>
-    </div>
-  )
-}
-
 function YearTable({ projection, scale, openAge, setOpenAge }: { projection: Projection; scale: Scale; openAge: number | null; setOpenAge: (age: number | null) => void }) {
   return (
     <div className="year-table">
@@ -150,6 +135,7 @@ function YearDetail({ year: y, k }: { year: PlanYear; k: number }) {
       {list('Taxes', [['Federal income tax', d.taxes.income], ['On investment gains', d.taxes.gains], ['Social Security and Medicare', d.taxes.payroll], ['State', d.taxes.state], ['Early withdrawal penalty', d.taxes.earlyWithdrawal]], ['Total', moneyOut.taxes])}
       {list('Saved to', [['Cash', d.savedTo.cash], ['Investments', d.savedTo.taxable], ['401(k)', d.savedTo.pretax], ['Employer match', d.savedTo.employerMatch], ['Roth', d.savedTo.roth]], ['Total', moneyOut.saved])}
       {list('Balances at year end', [['Cash', b.cash], ['Taxable investments', b.taxable], ['401(k) and similar', b.pretax], ['Roth', b.roth], ['Homes', b.homes], ['Other things you own', b.other], ['Mortgages', b.mortgages], ['Debts', b.debts]], ['Net worth', y.netWorth])}
+      {b.homes > 0 && list('Home equity', [['Worth', b.homes], ['Still owed', b.mortgages]], ['Counted in net worth', b.homes + b.mortgages])}
       {list('Why net worth moved', [['Earned and received', y.change.earned], ['Spent for good', -y.change.spent], ['Investment growth', y.investmentGrowth], ['Homes and other things', y.change.assetGrowth]], ['Change', y.change.earned - y.change.spent + y.investmentGrowth + y.change.assetGrowth])}
     </div>
   )

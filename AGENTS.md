@@ -12,7 +12,7 @@ A local Electron app for tracking money and planning a whole life of it. Nothing
 
 ## Rules
 
-- Plaid keys are read from `.env`. Never print, log or commit them. Access tokens are encrypted before they are stored.
+- Plaid keys are read from `.env`, which may hold production keys. Scripts must start the app through `scripts/sandbox-folder.mjs`, which only uses `.env.sandbox`. Never print, log or commit them. Access tokens are encrypted before they are stored.
 - Screen text follows pstack's `unslop` skill: plain words, sentence case, no dashes as punctuation, no filler.
 - Colors, radii and chart colors come from the variables in `theme.css`. Both themes must work.
 - No comments that restate the code.

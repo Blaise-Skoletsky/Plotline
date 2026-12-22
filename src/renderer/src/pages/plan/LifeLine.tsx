@@ -10,6 +10,9 @@ import { specOf } from './eventSpecs'
 export interface ShownLine { id: string; name: string; color: string; projection: Projection; ownEvents: PlanEvent[] }
 export const RETIREMENT = 'retirement'
 
+/** The end of one year, or where things stand now. */
+type Point = Pick<PlanYear, 'age' | 'netWorth' | 'toToday' | 'shortfall' | 'homes'> & { year: number | null }
+
 interface Pin { id: string; name: string; age: number; icon: LucideIcon; color: string | null; short: number | null; years: PlanYear[] }
 interface Drag { id: string; key: string; startX: number; moved: boolean; rows: number; domain: [number, number] }
 
@@ -56,22 +59,28 @@ export function LifeLine({ plan, base, lines, inToday, height, onMove, onOpen }:
   const drag = useRef<Drag | null>(null)
   const [dragging, setDragging] = useState<string | null>(null)
   const { years } = base
-  const last = Math.max(1, years.length - 1)
   const { startAge } = plan
+  /** Now sits one step before the first year, whose figure is for the end of it. */
+  const now = startAge - 1
+  const steps = Math.max(1, years.length)
   const endAge = startAge + years.length - 1
 
-  const value = (y: PlanYear) => (inToday ? y.netWorth * y.toToday : y.netWorth)
-  const series = useMemo(() => [{ id: 'plan', color: 'var(--line-color)', years }, ...lines.map((l) => ({ id: l.id, color: l.color, years: l.projection.years }))], [years, lines])
-  const all = series.flatMap((s) => s.years.map(value))
+  const value = (y: Pick<Point, 'netWorth' | 'toToday'>) => (inToday ? y.netWorth * y.toToday : y.netWorth)
+  const series = useMemo(() => {
+    const pointsOf = (p: Projection): Point[] => [{ age: now, year: null, netWorth: p.startNetWorth, toToday: 1, shortfall: 0, homes: [] }, ...p.years]
+    return [{ id: 'plan', color: 'var(--line-color)', points: pointsOf(base) }, ...lines.map((l) => ({ id: l.id, color: l.color, points: pointsOf(l.projection) }))]
+  }, [base, lines, now])
+  const own = series[0]!.points
+  const all = series.flatMap((s) => s.points.map(value))
   let low = Math.min(0, ...all), high = Math.max(1, ...all)
   if (drag.current) { low = Math.min(low, drag.current.domain[0]); high = Math.max(high, drag.current.domain[1]) }
 
   const right = Math.max(LEFT + 1, width - RIGHT), bottom = height - AXIS
-  const x = (age: number) => LEFT + ((age - startAge) / last) * (right - LEFT)
+  const x = (age: number) => LEFT + ((age - now) / steps) * (right - LEFT)
   const y = scaleLinear().domain([low, scaleLinear().domain([0, high]).nice(4).domain()[1] ?? high]).range([bottom, TOP])
   const floor = y(Math.max(0, y.domain()[0] ?? 0))
-  const path = line<PlanYear>().x((d) => x(d.age)).y((d) => y(value(d))).curve(curveMonotoneX)
-  const fill = area<PlanYear>().x((d) => x(d.age)).y0(floor).y1((d) => y(value(d))).curve(curveMonotoneX)
+  const path = line<Point>().x((d) => x(d.age)).y((d) => y(value(d))).curve(curveMonotoneX)
+  const fill = area<Point>().x((d) => x(d.age)).y0(floor).y1((d) => y(value(d))).curve(curveMonotoneX)
 
   const pins: Pin[] = [
     ...plan.events.filter((e) => e.enabled).map((e): Pin => ({ id: e.id, name: e.name, age: e.age, icon: specOf(e.type).icon, color: null, short: shortOf(years, e.id), years })),
@@ -85,7 +94,7 @@ export function LifeLine({ plan, base, lines, inToday, height, onMove, onOpen }:
 
   const ageAt = (clientX: number) => {
     const box = ref.current!.getBoundingClientRect()
-    return Math.round(Math.min(endAge, Math.max(startAge, startAge + ((clientX - box.left - LEFT) / (right - LEFT)) * last)))
+    return Math.round(Math.min(endAge, Math.max(now, now + ((clientX - box.left - LEFT) / (right - LEFT)) * steps)))
   }
   const dragHandlers = (pin: Pin) => ({
     onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
@@ -98,8 +107,8 @@ export function LifeLine({ plan, base, lines, inToday, height, onMove, onOpen }:
       if (!d || d.id !== pin.id) return
       if (!d.moved && Math.abs(e.clientX - d.startX) < 4) return
       if (!d.moved) { d.moved = true; setDragging(pin.id) }
-      const age = ageAt(e.clientX)
-      setHover(age - startAge)
+      const age = Math.max(startAge, ageAt(e.clientX))
+      setHover(age - now)
       if (age !== pin.age) onMove(pin.id, age, d.key)
     },
     onPointerUp: () => { if (drag.current?.moved) { suppressClick.current = true; setTimeout(() => { suppressClick.current = false }) } drag.current = null; setDragging(null); setHover(null) },
@@ -115,24 +124,24 @@ export function LifeLine({ plan, base, lines, inToday, height, onMove, onOpen }:
   })
   const suppressClick = useRef(false)
 
-  const point = hover === null ? null : years[Math.min(last, hover)]
+  const point = hover === null ? null : own[Math.min(steps, hover)]
   const short = years.filter((d) => d.shortfall > 0)
-  const tickStep = (right - LEFT) / last < 9 ? 10 : 5
+  const tickStep = (right - LEFT) / steps < 9 ? 10 : 5
   const ticks = years.filter((d) => d.age % tickStep === 0 && d.age - startAge >= 2)
 
   return (
     <div className="lifeline chart" ref={ref} data-dragging={dragging ? '' : undefined}>
       {width > 0 && <>
-        <svg height={height} role="img" tabIndex={0} aria-label={`Net worth from age ${startAge} to ${endAge}. Use the arrow keys to read each year.`}
-          onPointerMove={(e) => setHover(ageAt(e.clientX) - startAge)} onPointerLeave={() => setHover(null)} onBlur={() => setHover(null)}
-          onKeyDown={(e) => { const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (by) { e.preventDefault(); setHover((h) => Math.min(last, Math.max(0, (h ?? -by) + by))) } }}>
+        <svg height={height} role="img" tabIndex={0} aria-label={`Net worth from now to age ${endAge}. Use the arrow keys to read each year.`}
+          onPointerMove={(e) => setHover(ageAt(e.clientX) - now)} onPointerLeave={() => setHover(null)} onBlur={() => setHover(null)}
+          onKeyDown={(e) => { const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (by) { e.preventDefault(); setHover((h) => Math.min(steps, Math.max(0, (h ?? -by) + by))) } }}>
           {y.ticks(4).map((t) => <g key={t}><line className="grid" x1={LEFT} x2={right} y1={y(t)} y2={y(t)} /><text x={LEFT - 10} y={y(t) + 4} textAnchor="end">{shortDollars(t)}</text></g>)}
-          <text x={LEFT} y={height - 7} textAnchor="middle">{startAge}</text>
+          <text x={LEFT} y={height - 7} textAnchor="middle">Now</text>
           {ticks.map((d) => <text key={d.age} x={x(d.age)} y={height - 7} textAnchor="middle">{d.age}</text>)}
           <g className="reveal">
-            <path className="ground" d={fill(years) ?? ''} />
-            {series.slice(1).map((s) => <path key={s.id} className="what-if-line" d={path(s.years) ?? ''} style={{ stroke: s.color }} />)}
-            <path className="life" d={path(years) ?? ''} />
+            <path className="ground" d={fill(own) ?? ''} />
+            {series.slice(1).map((s) => <path key={s.id} className="what-if-line" d={path(s.points) ?? ''} style={{ stroke: s.color }} />)}
+            <path className="life" d={path(own) ?? ''} />
           </g>
           {placed.map((p) => { const at = p.years[Math.max(0, p.age - startAge)]; return at && (
             <g key={p.id} className="stem" data-active={dragging === p.id ? '' : undefined} style={p.color ? { color: p.color } : undefined}>
@@ -141,7 +150,7 @@ export function LifeLine({ plan, base, lines, inToday, height, onMove, onOpen }:
           ) })}
           {short.map((d) => <line key={d.age} className="short" x1={x(Math.max(startAge, d.age - 0.5))} x2={x(Math.min(endAge, d.age + 0.5))} y1={bottom} y2={bottom} />)}
           {point && <g pointerEvents="none"><line className="cross" x1={x(point.age)} x2={x(point.age)} y1={TOP} y2={bottom} />
-            {series.map((s) => { const at = s.years[point.age - startAge]; return at && <circle key={s.id} cx={x(point.age)} cy={y(value(at))} r={4.5} style={{ fill: s.color }} className="read" /> })}</g>}
+            {series.map((s) => { const at = s.points[point.age - now]; return at && <circle key={s.id} cx={x(point.age)} cy={y(value(at))} r={4.5} style={{ fill: s.color }} className="read" /> })}</g>}
         </svg>
         <div className="pins" style={{ height: rows * LANE + 4 }}>
           {placed.map((p) => {
@@ -156,7 +165,8 @@ export function LifeLine({ plan, base, lines, inToday, height, onMove, onOpen }:
           })}
         </div>
       </>}
-      {point && <Tip x={x(point.age)} width={width} title={`Age ${point.age}, ${point.year}`} rows={series.map((s) => ({ name: lines.find((l) => l.id === s.id)?.name ?? 'Your plan', color: s.id === 'plan' ? 'var(--ink)' : s.color, value: dollars(value(s.years[point.age - startAge] ?? point)) }))}>
+      {point && <Tip x={x(point.age)} width={width} title={point.year === null ? 'Now' : `Age ${point.age}, ${point.year}`} rows={series.map((s) => ({ name: lines.find((l) => l.id === s.id)?.name ?? 'Your plan', color: s.id === 'plan' ? 'var(--ink)' : s.color, value: dollars(value(s.points[point.age - now] ?? point)) }))}>
+        {series.map((s) => { const at = s.points[point.age - now]; return at && at.homes.length > 0 && <div key={s.id} className="small muted">{dollars(at.homes.reduce((sum, h) => sum + h.value - h.owed, 0) * (inToday ? at.toToday : 1))} of {s.id === 'plan' ? 'your plan' : (lines.find((l) => l.id === s.id)?.name ?? 'it')} is home equity</div> })}
         {point.shortfall > 0 && <div className="loss">Short {dollars(point.shortfall * (inToday ? point.toToday : 1))}</div>}
       </Tip>}
     </div>

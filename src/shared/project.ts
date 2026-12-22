@@ -16,7 +16,7 @@
  *     Roth growth, and from 60 on from 401(k) then Roth. Each sale or withdrawal is made large enough to pay its own tax.
  * 10. Whatever is still missing is `shortfall`.
  */
-import type { Assumptions, OutcomeRange, Plan, PlanBalances, PlanEvent, PlanSeed, PlanYear, Projection, Scenario } from './plan'
+import type { Assumptions, OutcomeRange, Plan, PlanBalances, PlanEvent, PlanSeed, PlanYear, Projection, Scenario, Simulation, Uncertainty } from './plan'
 import { retirementContributionLimit, taxParts, taxTable, type TaxAmounts, type TaxTable } from './tax'
 
 const SELLING_COSTS = 0.06
@@ -101,6 +101,7 @@ interface YearInputs {
   investmentReturn: number
   salary: number
   pretax: number
+  pretaxLimit: number
   employerMatch: number
   partner: number
   taxableIncome: number
@@ -155,7 +156,7 @@ function compile(plan: Plan, scenarioId: string | null): Compiled {
     const retired = age >= a.retirementAge
     const out: YearInputs = {
       age, year, toToday: 1 / inflated, investmentReturn, table: taxTable(year, a.filingStatus, a.inflation),
-      salary: a.salary * (1 + a.salaryGrowth) ** i, pretax: 0, employerMatch: 0, partner: 0, taxableIncome: 0, untaxedIncome: 0, socialSecurity: 0,
+      salary: a.salary * (1 + a.salaryGrowth) ** i, pretax: 0, pretaxLimit: retirementContributionLimit(year, age, a.inflation), employerMatch: 0, partner: 0, taxableIncome: 0, untaxedIncome: 0, socialSecurity: 0,
       windfalls: 0, taxableWindfalls: 0, windfallInvested: 0, windfallKept: 0,
       living: 0, investMore: 0, roth: 0, rent: a.monthlyRent * 12 * (1 + a.rentGrowth) ** i, children: 0, oneTime: 0,
       buys: [], payOffs: [], requiredWithdrawalDivisor: age >= firstRequiredAge ? LIFETIME_DIVISORS[Math.min(age - 72, LIFETIME_DIVISORS.length - 1)]! : null, events: []
@@ -199,7 +200,7 @@ function compile(plan: Plan, scenarioId: string | null): Compiled {
       }
     }
     if (retired || onBreak) out.salary = 0
-    out.pretax = Math.min(out.salary * a.pretaxRate, retirementContributionLimit(year, age, a.inflation))
+    out.pretax = Math.min(out.salary * a.pretaxRate, out.pretaxLimit)
     out.employerMatch = Math.min(out.salary * a.employerMatchRate, out.pretax)
     out.roth = out.salary > 0 ? a.rothPerYear * inflated : 0
     const living = Math.max(0, everyday * (retired ? a.retirementSpendingShare : 1) + changes)
@@ -210,7 +211,8 @@ function compile(plan: Plan, scenarioId: string | null): Compiled {
   return { assumptions: a, startAge, start: plan.start, years }
 }
 
-interface Home { event: BuyHome; value: number; loan: Loan }
+/** `planned` is the value without luck. Upkeep follows it, because a boom does not make a roof cost more. */
+interface Home { event: BuyHome; value: number; planned: number; loan: Loan }
 interface State { cash: number; taxable: number; taxableBasis: number; pretax: number; roth: number; rothContributions: number; other: number; homes: Home[]; debts: (Loan & { id: string })[] }
 
 function begin({ start }: Compiled): State {
@@ -253,8 +255,8 @@ function amountToNet(need: number, max: number, afterTax: (amount: number) => nu
   return high
 }
 
-/** Advances `s` by one year. `shock` multiplies the year's investment growth factor; 1 leaves it as planned. */
-function step(s: State, y: YearInputs, a: Assumptions, shock: number): { year: PlanYear; regularCosts: number } {
+/** Advances `s` by one year. The shocks multiply the year's growth factors for investments and homes; 1 leaves them as planned. */
+function step(s: State, y: YearInputs, a: Assumptions, shock: number, homeShock: number): { year: PlanYear; regularCosts: number } {
   const pretaxAtStart = s.pretax
   const factor = Math.max(0, (1 + y.investmentReturn) * shock)
   const interest = s.cash * a.cashReturn
@@ -262,7 +264,7 @@ function step(s: State, y: YearInputs, a: Assumptions, shock: number): { year: P
   s.cash += interest; s.taxable *= factor; s.pretax *= factor; s.roth *= factor
   let assetGrowth = s.other * a.inflation
   s.other += assetGrowth
-  for (const h of s.homes) { const gain = h.value * h.event.appreciation; h.value += gain; assetGrowth += gain }
+  for (const h of s.homes) { const gain = h.value * ((1 + h.event.appreciation) * homeShock - 1); h.value += gain; assetGrowth += gain; h.planned *= 1 + h.event.appreciation }
 
   const home = { interest: 0, principal: 0, propertyTax: 0, upkeep: 0, downPayment: 0, buyingAndSelling: 0 }
   const debt = { interest: 0, principal: 0 }
@@ -290,7 +292,7 @@ function step(s: State, y: YearInputs, a: Assumptions, shock: number): { year: P
     const down = price * event.downPayment, closing = price * event.closingCosts
     if (!afford(event, down + closing)) continue
     const borrowed = price - down
-    s.homes.push({ event, value: price, loan: { balance: borrowed, monthlyRate: event.mortgageRate / 12, payment: monthlyPayment(borrowed, event.mortgageRate, event.termYears) + event.extraMonthly } })
+    s.homes.push({ event, value: price, planned: price, loan: { balance: borrowed, monthlyRate: event.mortgageRate / 12, payment: monthlyPayment(borrowed, event.mortgageRate, event.termYears) + event.extraMonthly } })
     home.downPayment += down
     home.buyingAndSelling += closing
     spent += closing
@@ -311,7 +313,7 @@ function step(s: State, y: YearInputs, a: Assumptions, shock: number): { year: P
     home.interest += paid.interest; home.principal += paid.principal
     deductibleInterest += paid.interest * share
     home.propertyTax += h.value * h.event.propertyTax
-    home.upkeep += h.value * h.event.upkeep
+    home.upkeep += h.planned * h.event.upkeep
   }
   for (const d of s.debts) { const paid = payLoanForYear(d); debt.interest += paid.interest; debt.principal += paid.principal }
   const rent = s.homes.some((h) => h.event.replacesRent) ? 0 : y.rent
@@ -331,6 +333,9 @@ function step(s: State, y: YearInputs, a: Assumptions, shock: number): { year: P
   }
   const untouchedIncome = income.otherIncome
   let tax = taxParts(y.table, income), penalty = 0
+  const gross = y.salary + y.partner
+  const payTax = gross > 0 ? taxParts(y.table, { ...income, interest: 0, otherIncome: 0, socialSecurityBenefits: 0 }).total : 0
+  const paycheck = { gross, pretax: y.pretax, tax: payTax, takeHome: gross - y.pretax - payTax }
   const other = y.taxableIncome + y.untaxedIncome
   const received = y.salary + y.partner + other + y.socialSecurity + y.windfalls + homeSales + required
   const takenFrom = { cash: 0, taxable: 0, pretax: required, roth: 0 }
@@ -409,14 +414,28 @@ function step(s: State, y: YearInputs, a: Assumptions, shock: number): { year: P
   const balances = balancesOf(s)
   const year: PlanYear = {
     year: y.year, age: y.age, toToday: y.toToday, balances, netWorth: sum(balances),
+    homes: s.homes.map((h) => ({ id: h.event.id, value: h.value, owed: h.loan.balance })),
     moneyIn: { salary: y.salary, partner: y.partner, employerMatch: y.employerMatch, other, socialSecurity: y.socialSecurity, windfalls: y.windfalls, homeSales, withdrawals: takenFrom.cash + takenFrom.taxable + takenFrom.pretax + takenFrom.roth },
     moneyOut: { taxes: tax.total + penalty, living: y.living, rent, home: homeOut, debt: debtOut, children: y.children, oneTime: y.oneTime, saved: savedTo.cash + savedTo.taxable + savedTo.pretax + savedTo.employerMatch + savedTo.roth },
     investmentGrowth, shortfall, notAffordable,
     change: { earned: y.salary + y.partner + y.employerMatch + other + y.socialSecurity + y.windfalls, spent, assetGrowth },
-    detail: { taxes: { income: tax.ordinaryTax, gains: tax.capitalGainsTax, payroll: tax.payrollTax, state: tax.stateTax, earlyWithdrawal: penalty }, home, debt, savedTo, takenFrom },
+    detail: { paycheck, taxes: { income: tax.ordinaryTax, gains: tax.capitalGainsTax, payroll: tax.payrollTax, state: tax.stateTax, earlyWithdrawal: penalty }, home, debt, savedTo, takenFrom },
     events: y.events
   }
   return { year, regularCosts }
+}
+
+/**
+ * Savings without money that only changes places. From 73 or 75 on, the law makes people take money out of a 401(k).
+ * What they don't need goes straight into other investments, which is neither spending savings nor new saving.
+ */
+export function newSavings({ detail: { savedTo, takenFrom } }: PlanYear): { invested: { taxable: number; pretax: number; employerMatch: number; roth: number }; cash: number; taken: { cash: number; taxable: number; pretax: number; roth: number } } {
+  const moved = Math.min(takenFrom.pretax, savedTo.taxable + savedTo.roth + savedTo.cash)
+  const toTaxable = Math.min(moved, savedTo.taxable), toCash = Math.min(moved - toTaxable, savedTo.cash), toRoth = moved - toTaxable - toCash
+  return {
+    invested: { taxable: savedTo.taxable - toTaxable, pretax: savedTo.pretax, employerMatch: savedTo.employerMatch, roth: savedTo.roth - toRoth },
+    cash: savedTo.cash - toCash, taken: { ...takenFrom, pretax: takenFrom.pretax - moved }
+  }
 }
 
 /** Pure and fast enough to run on every slider move. `scenarioId` null is the plan itself. */
@@ -426,7 +445,7 @@ export function project(plan: Plan, scenarioId: string | null): Projection {
   const startNetWorth = sum(balancesOf(state))
   let runsOutAt: number | null = null, workOptionalAt: number | null = null, lifetimeTaxes = 0, lifetimeInterest = 0
   const years = compiled.years.map((inputs) => {
-    const { year, regularCosts } = step(state, inputs, compiled.assumptions, 1)
+    const { year, regularCosts } = step(state, inputs, compiled.assumptions, 1, 1)
     const { cash, taxable, pretax, roth } = year.balances
     if (year.shortfall > 0) runsOutAt ??= year.age
     if ((cash + taxable + pretax + roth) * SAFE_WITHDRAWAL >= regularCosts) workOptionalAt ??= year.age
@@ -449,45 +468,101 @@ function randomNumbers(seed: number): () => number {
   }
 }
 
+/** Yearly spread around the plan. Markets use `investmentVolatility` instead. */
+export const SPREAD = { homes: 0.08, pay: 0.02, costs: 0.015 }
+/** Chance each working year of losing the job, and the share of that year's salary lost with it. */
+export const JOB_LOSS = { chance: 0.04, payLost: 0.5 }
+const SAMPLES = 60
+
+/** Where a simulated future stands against the plan. 1 is as planned. */
+interface Drift { pay: number; costs: number; worked: number }
+
+function drifted(y: YearInputs, a: Assumptions, d: Drift): YearInputs {
+  const salary = y.salary * d.pay * d.worked
+  const pretax = Math.min(salary * a.pretaxRate, y.pretaxLimit)
+  const budget = (y.living + y.investMore) * d.costs, investMore = Math.min(budget, y.investMore)
+  return {
+    ...y, salary, pretax, employerMatch: Math.min(salary * a.employerMatchRate, pretax), partner: y.partner * d.pay,
+    living: budget - investMore, investMore, rent: y.rent * d.costs, children: y.children * d.costs
+  }
+}
+
 /**
- * Repeats the projection with random yearly returns. Same seed, same answer.
+ * Repeats the projection in random futures. Same seed, same answer, and the same luck for every scenario, so two
+ * scenarios can be compared run for run.
  *
  * The plan's return is a compound return, which is the median of the random ones, so each year's growth factor is
  * the planned one times exp(sigma * z). That keeps the middle run on the plan's own line. The average of the yearly
  * returns is then higher than the planned return, as it is in real markets. `sigma` is chosen so that the spread of
  * yearly returns equals `investmentVolatility`. Runs come in pairs with opposite luck, which steadies the middle.
+ *
+ * Home values, pay and costs wander from the plan the same way, and a surprise in one year carries into the next.
+ * A home is always bought at the planned price, since people buy what their budget allows. Its value wanders after that.
+ * Each kind of luck is drawn on its own, so a bad market does not make a job loss more likely.
  */
-export function outcomeRange(plan: Plan, scenarioId: string | null, { runs, seed }: { runs: number; seed: number }): OutcomeRange {
+export function simulate(plan: Plan, scenarioId: string | null, { runs, seed, vary }: { runs: number; seed: number; vary: Uncertainty }): Simulation {
   const compiled = compile(plan, scenarioId)
   const { assumptions, years } = compiled
   const spread = assumptions.investmentVolatility / Math.max(0.01, 1 + assumptions.investmentReturn)
-  const sigma = Math.sqrt(Math.log((1 + Math.sqrt(1 + 4 * spread * spread)) / 2))
+  const sigma = vary.markets ? Math.sqrt(Math.log((1 + Math.sqrt(1 + 4 * spread * spread)) / 2)) : 0
   const random = randomNumbers(seed)
-  const luck = new Float64Array(years.length)
+  const normal = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random())
+  const luck = years.map(() => ({ markets: 0, homes: 0, pay: 0, costs: 0, job: 0 }))
   const results = years.map(() => new Float64Array(runs))
-  let lasted = 0
+  const samples: number[][] = [], ranOut: number[] = [], missed = new Map<string, { name: string; count: number }>()
+  const asPlanned = !(vary.pay || vary.costs || vary.jobLoss)
   for (let run = 0; run < runs; run++) {
     const state = begin(compiled)
-    let short = false
+    const drift: Drift = { pay: 1, costs: 1, worked: 1 }
+    let shortAt: number | null = null
     for (let i = 0; i < years.length; i++) {
-      luck[i] = run % 2 ? -luck[i]! : Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random())
-      const { year } = step(state, years[i]!, assumptions, Math.exp(sigma * luck[i]!))
+      const l = luck[i]!, inputs = years[i]!
+      if (run % 2) { l.markets *= -1; l.homes *= -1; l.pay *= -1; l.costs *= -1; l.job = 1 - l.job }
+      else { l.markets = normal(); l.homes = normal(); l.pay = normal(); l.costs = normal(); l.job = random() }
+      const homeShock = vary.homes ? Math.exp(SPREAD.homes * l.homes) : 1
+      if (vary.pay) drift.pay *= Math.exp(SPREAD.pay * l.pay)
+      if (vary.costs) drift.costs *= Math.exp(SPREAD.costs * l.costs)
+      drift.worked = vary.jobLoss && l.job < JOB_LOSS.chance ? 1 - JOB_LOSS.payLost : 1
+      const { year } = step(state, asPlanned ? inputs : drifted(inputs, assumptions, drift), assumptions, Math.exp(sigma * l.markets), homeShock)
       results[i]![run] = year.netWorth
-      if (year.shortfall > 0) short = true
+      if (run < SAMPLES) (samples[run] ??= []).push(year.netWorth)
+      if (year.shortfall > 0) shortAt ??= year.age
+      for (const { id, name } of year.notAffordable) missed.set(id, { name, count: (missed.get(id)?.count ?? 0) + 1 })
     }
-    if (!short) lasted++
+    if (shortAt !== null) ranOut.push(shortAt)
   }
   const at = (sorted: Float64Array, share: number) => {
     const position = share * (sorted.length - 1), below = Math.floor(position)
     return sorted[below]! + (sorted[Math.min(below + 1, sorted.length - 1)]! - sorted[below]!) * (position - below)
   }
+  ranOut.sort((a, b) => a - b)
   return {
-    years: results.map((values, i) => { values.sort(); return { age: years[i]!.age, p10: at(values, 0.1), p50: at(values, 0.5), p90: at(values, 0.9) } }),
-    successRate: lasted / runs
+    runs, successRate: 1 - ranOut.length / runs, samples,
+    years: results.map((values, i) => { values.sort(); const { age, year, toToday } = years[i]!; return { age, year, toToday, p10: at(values, 0.1), p50: at(values, 0.5), p90: at(values, 0.9) } }),
+    runsOutAt: ranOut[Math.floor(ranOut.length / 2)] ?? null,
+    missed: [...missed].map(([id, { name, count }]) => ({ id, name, share: count / runs }))
   }
 }
 
+/** Only the markets vary, and everything else goes as planned. */
+export function outcomeRange(plan: Plan, scenarioId: string | null, options: { runs: number; seed: number }): OutcomeRange {
+  const { years, successRate } = simulate(plan, scenarioId, { ...options, vary: { markets: true, homes: false, pay: false, costs: false, jobLoss: false } })
+  return { years: years.map(({ age, p10, p50, p90 }) => ({ age, p10, p50, p90 })), successRate }
+}
+
 const roundTo = (value: number, unit: number) => Math.round(value / unit) * unit
+
+/** Late in the year there is little of it left to plan, so the plan starts with the next one. */
+export function firstPlanYear(today: string): number {
+  return Number(today.slice(0, 4)) + (Number(today.slice(5, 7)) >= 7 ? 1 : 0)
+}
+
+/** The plan as it stands today: starting from what the accounts hold now, unless the owner typed their own starting point. */
+export function planFromToday(plan: Plan, start: Plan['start'], today: string): Plan {
+  if (!plan.followsAccounts) return plan
+  const startYear = Math.max(plan.startYear, firstPlanYear(today))
+  return { ...plan, start, startYear, startAge: Math.min(plan.assumptions.endAge, plan.startAge + startYear - plan.startYear) }
+}
 
 /** Defaults the owner can change. The what-ifs are there so the first screen already answers something. */
 export function newPlan(seed: PlanSeed, options: { id: string; name: string; startYear: number }): Plan {
@@ -497,7 +572,7 @@ export function newPlan(seed: PlanSeed, options: { id: string; name: string; sta
   const inheritAge = Math.max(50, startAge + 10)
   const scenario = (id: string, name: string, eventId: string): Scenario => ({ id, name, shown: false, changes: {}, events: { [WHAT_IF_EVENT + eventId]: true } })
   return {
-    id: options.id, name: options.name, startYear: options.startYear, startAge, start: seed.start,
+    id: options.id, name: options.name, startYear: options.startYear, startAge, followsAccounts: true, start: seed.start,
     assumptions: {
       retirementAge: Math.max(65, startAge), endAge: Math.min(120, Math.max(95, startAge + 5)), filingStatus: seed.filingStatus, stateTaxRate: seed.stateTaxRate, inflation: 0.025,
       salary, salaryGrowth: 0.03, monthlySpending: roundTo(seed.monthlySpending, 10), spendingGrowth: 0.025, monthlyRent: roundTo(seed.monthlyRent, 5), rentGrowth: 0.03, retirementSpendingShare: 0.85,

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { RuleDraft, Transaction } from '@shared/types'
+import { newPlan, project } from '@shared/project'
 import type { Core } from './core'
 import { account, FakePlaid, purchase, start, type Harness } from './testing/harness'
 
@@ -347,5 +348,25 @@ describe('settings', () => {
     expect((await core.getSettings()).birthYear).not.toBe(1990)
     expect(() => core.saveSettings({ stateTaxRate: 9 })).toThrow('out of range')
     expect(JSON.parse(readFileSync(join(harness.dataDir, 'settings.json'), 'utf8'))).toMatchObject({ profile: 'demo' })
+  })
+})
+
+describe('where the life plan starts', () => {
+  it('is the net worth shown on the accounts page, whatever the accounts are', async () => {
+    const { core } = start()
+    const startsAt = async () => project(newPlan(await core.getPlanSeed(), { id: 'p', name: 'Plan', startYear: 2027 }), null).startNetWorth
+    const worth = async () => (await core.listAccounts()).filter((a) => !a.hidden).reduce((sum, a) => sum + a.balance, 0) / 100
+    const add = (name: string, kind: 'cash' | 'investment' | 'credit' | 'loan' | 'other', subtype: string, balance: number) => core.addManualAccount({ name, kind, subtype, balance })
+    await add('Checking', 'cash', 'checking', 123_456)
+    await add('401(k)', 'investment', '401k', 5_000_001)
+    await add('Roth', 'investment', 'roth', 700_050)
+    await add('Brokerage', 'investment', 'brokerage', 900_099)
+    await add('Card', 'credit', 'credit card', 45_067)
+    await add('House', 'other', 'home', 30_000_000)
+    expect(await startsAt()).toBeCloseTo(await worth(), 2)
+    await add('Margin', 'investment', 'brokerage', -200_000)
+    expect(await startsAt()).toBeCloseTo(await worth(), 2)
+    await add('Overdrawn', 'cash', 'checking', -300_000)
+    expect(await startsAt()).toBeCloseTo(await worth(), 2)
   })
 })

@@ -23,7 +23,8 @@ export interface BanksOptions {
 type Connected = { type: 'connected'; institution: string }
 
 const HISTORY_DAYS = 730
-const LINK_LIMIT_MS = 15 * 60_000
+// Plaid keeps an unsent sign-in page open for 30 minutes, so wait that long.
+const LINK_LIMIT_MS = 30 * 60_000
 const READY_LIMIT_MS = 90_000
 const MAX_RESTARTS = 5
 /** Empty answers in a row before a first import is over. Plaid can say the history is complete a few seconds before it is. */

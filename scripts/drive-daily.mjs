@@ -5,15 +5,17 @@
  * Uses a new data folder each time, so it never touches the real one.
  */
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { _electron } from 'playwright'
+import { sandboxFolder } from './sandbox-folder.mjs'
 
 const out = process.argv.find((a) => a.startsWith('--out='))?.slice(6) ?? 'out'
 const shots = resolve('.shots', out, 'drive')
 mkdirSync(shots, { recursive: true })
-const data = mkdtempSync(join(shots, 'data-'))
-const app = await _electron.launch({ args: [join(out, 'main/index.js')], env: { ...process.env, APP_DATA_DIR: data } })
+const folder = sandboxFolder('daily', out)
+const data = folder.dir
+const app = await _electron.launch(folder.launch)
 const page = await app.firstWindow()
 page.setDefaultTimeout(8000)
 const errors = []
@@ -246,6 +248,6 @@ try {
   })
 } finally {
   await app.close()
-  rmSync(data, { recursive: true, force: true })
+  folder.remove()
 }
 if (errors.length) { console.error([...new Set(errors)].join('\n')); process.exit(1) }

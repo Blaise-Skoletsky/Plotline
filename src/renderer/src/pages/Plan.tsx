@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { ChevronDown, Copy, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Button, Dialog, Empty, ErrorNote, Field, NumberInput, Page, Panel } from '@ui'
 import type { Plan as PlanData, PlanSeed } from '@shared/plan'
-import { newPlan } from '@shared/project'
+import { firstPlanYear, newPlan } from '@shared/project'
 import { useApi, useChange } from '../data'
-import { shortDollars } from '../format'
+import { shortDollars, today } from '../format'
 import { Menu, MenuItem } from './plan/Menu'
 import { Planner } from './plan/Planner'
 import { storePlan, type Change } from './plan/usePlanEditor'
@@ -32,7 +32,7 @@ export function Plan() {
   return (
     <>
       <ErrorNote error={error} />
-      <Planner key={current.id} saved={current} menu={(plan, change) => <PlanMenu plan={plan} plans={plans.data} change={change} onOpen={open} onAdd={() => setAdding(true)} onCopy={(copy) => { void store(copy); open(copy.id) }} />} />
+      <Planner key={current.id} saved={current} accounts={seed.data.start} menu={(plan, change) => <PlanMenu plan={plan} plans={plans.data} change={change} onOpen={open} onAdd={() => setAdding(true)} onCopy={(copy) => { void store(copy); open(copy.id) }} />} />
     </>
   )
 }
@@ -60,9 +60,6 @@ function PlanMenu({ plan, plans, change, onOpen, onAdd, onCopy }: { plan: PlanDa
   )
 }
 
-/** Late in the year, the first full year of the plan is the next one. */
-function firstYear(): number { const now = new Date(); return now.getMonth() >= 6 ? now.getFullYear() + 1 : now.getFullYear() }
-
 /** Asks only for what the accounts don't say. */
 function FirstPlan({ seed, name, onCreate, onCancel }: { seed: PlanSeed; name: string; onCreate: (plan: PlanData) => void; onCancel: (() => void) | undefined }) {
   const [age, setAge] = useState<number | null>(null)
@@ -74,7 +71,7 @@ function FirstPlan({ seed, name, onCreate, onCancel }: { seed: PlanSeed; name: s
   const ready = (!needsAge || age !== null) && (!needsSalary || salary !== null) && (!needsSpending || spending !== null)
   const create = () => onCreate(newPlan(
     { ...seed, birthYear: seed.birthYear ?? new Date().getFullYear() - (age ?? 30), salary: seed.salary ?? salary, monthlySpending: needsSpending ? (spending ?? 0) : seed.monthlySpending },
-    { id: crypto.randomUUID(), name, startYear: firstYear() }
+    { id: crypto.randomUUID(), name, startYear: firstPlanYear(today()) }
   ))
   const found = [start.cash > 0 && `${shortDollars(start.cash)} in cash`, invested > 0 && `${shortDollars(invested)} invested`, owed > 0 && `${shortDollars(owed)} owed`, !needsSpending && `${shortDollars(seed.monthlySpending)} a month in living costs`, seed.monthlyRent > 0 && `${shortDollars(seed.monthlyRent)} a month in rent`].filter((f) => f !== false)
   return (

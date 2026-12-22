@@ -1,16 +1,17 @@
 /**
  * Goes from the demo to a real sandbox bank through the screen, then saves a screenshot of every page.
- *   node scripts/drive-live.mjs     (after npm run build, with sandbox keys in .env)
+ *   node scripts/drive-live.mjs     (after npm run build, with sandbox keys in .env.sandbox)
  */
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { _electron } from 'playwright'
+import { sandboxFolder } from './sandbox-folder.mjs'
 
-const data = mkdtempSync(join(tmpdir(), 'plotline-ui-'))
+const folder = sandboxFolder('ui')
+const data = folder.dir
 const shots = resolve('.shots/live')
 mkdirSync(shots, { recursive: true })
-const app = await _electron.launch({ args: ['out/main/index.js'], env: { ...process.env, APP_DATA_DIR: data } })
+const app = await _electron.launch(folder.launch)
 const errors = []
 try {
   const page = await app.firstWindow()
@@ -38,6 +39,6 @@ try {
   }
 } finally {
   await app.close()
-  rmSync(data, { recursive: true, force: true })
+  folder.remove()
 }
 console.log(errors.length ? [...new Set(errors)].join('\n') : 'No page errors')
