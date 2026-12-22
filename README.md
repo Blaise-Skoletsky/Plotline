@@ -11,7 +11,7 @@ npm run dev
 
 It opens on demo data. Settings switches to your own data, and Accounts connects a bank.
 
-`npm run package` makes a Windows installer in `release/`.
+`npm run package` makes a Windows installer in `release/` and moves older ones to `release/archive/`.
 
 ## Plaid keys
 
