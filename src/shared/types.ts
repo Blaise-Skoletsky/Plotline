@@ -1,0 +1,379 @@
+/**
+ * The contract between the main process (SQLite, Plaid) and the renderer (React).
+ * Money is integer cents. Dates are 'YYYY-MM-DD'. Months are 'YYYY-MM'.
+ * Signed amounts are from the owner's side: money in is positive, money out is negative.
+ */
+import type { Plan, PlanSeed } from './plan'
+
+export type Cents = number
+export type IsoDate = string
+export type IsoMonth = string
+
+/** Demo and live data live in separate database files, so they can never mix. */
+export type Profile = 'demo' | 'live'
+
+export type AccountKind = 'cash' | 'credit' | 'investment' | 'loan' | 'property' | 'other'
+
+export interface Account {
+  id: string
+  name: string
+  officialName: string | null
+  institution: string | null
+  mask: string | null
+  kind: AccountKind
+  subtype: string
+  /** Signed: what is owed is negative, so net worth is a plain sum. */
+  balance: Cents
+  available: Cents | null
+  creditLimit: Cents | null
+  hidden: boolean
+  source: { type: 'manual' } | { type: 'plaid'; connectionId: string }
+  updatedAt: string
+  /** One point per week, oldest first, ending today. */
+  trend: Cents[]
+}
+
+export interface Connection {
+  id: string
+  institution: string
+  status: { type: 'ok' } | { type: 'needs_login' } | { type: 'error'; message: string }
+  lastSyncedAt: string | null
+  accountCount: number
+}
+
+export type CategoryKind = 'income' | 'expense' | 'transfer'
+
+export interface Category {
+  id: string
+  name: string
+  group: string
+  kind: CategoryKind
+  emoji: string
+  builtin: boolean
+}
+
+export interface Transaction {
+  id: string
+  accountId: string
+  accountName: string
+  date: IsoDate
+  merchant: string
+  /** Text exactly as the bank sent it. */
+  originalName: string
+  amount: Cents
+  categoryId: string
+  /** Why it has this category. 'user' always wins and is never overwritten by a sync. */
+  categorySource: 'plaid' | 'rule' | 'user'
+  notes: string
+  pending: boolean
+  reviewed: boolean
+  /** Hidden from budgets, cash flow and reports. */
+  excluded: boolean
+  recurringId: string | null
+  tags: string[]
+  splitParentId: string | null
+  /** Added by hand, so it can be deleted. */
+  manual: boolean
+}
+
+export interface TransactionFilter {
+  search?: string
+  accountIds?: string[]
+  categoryIds?: string[]
+  from?: IsoDate
+  to?: IsoDate
+  minAbs?: Cents
+  maxAbs?: Cents
+  unreviewedOnly?: boolean
+  recurringId?: string
+  sort?: 'date' | 'amount' | 'merchant'
+  descending?: boolean
+  limit?: number
+  offset?: number
+}
+
+export interface TransactionPage {
+  rows: Transaction[]
+  total: number
+  sumIn: Cents
+  sumOut: Cents
+}
+
+export interface TransactionPatch {
+  categoryId?: string
+  merchant?: string
+  notes?: string
+  reviewed?: boolean
+  excluded?: boolean
+  tags?: string[]
+}
+
+export type RuleCondition =
+  | { field: 'merchant'; op: 'contains' | 'equals'; value: string }
+  | { field: 'amount'; op: 'over' | 'under' | 'equals'; value: Cents }
+  | { field: 'account'; op: 'is'; value: string }
+
+export type RuleAction =
+  | { type: 'category'; categoryId: string }
+  | { type: 'rename'; merchant: string }
+  | { type: 'tag'; tag: string }
+  | { type: 'exclude' }
+
+/** Every condition must match. Rules run in priority order; the first to set a field wins. A new rule goes to the top. */
+export interface Rule {
+  id: string
+  priority: number
+  conditions: RuleCondition[]
+  actions: RuleAction[]
+}
+export type RuleDraft = Omit<Rule, 'id' | 'priority'> & { id?: string }
+
+export type Cadence = 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'yearly'
+
+export interface Recurring {
+  id: string
+  merchant: string
+  categoryId: string
+  accountId: string
+  cadence: Cadence
+  /** Signed typical amount. */
+  amount: Cents
+  lastAmount: Cents
+  lastDate: IsoDate
+  nextDate: IsoDate
+  /** Set when the last charge moved more than 5% from the usual one. */
+  priceChange: { from: Cents; to: Cents } | null
+  status: 'detected' | 'confirmed' | 'dismissed'
+  occurrences: number
+}
+
+export type BudgetPeriod = 'month' | 'week'
+
+export interface BudgetLine {
+  category: Category
+  budget: Cents
+  /** Positive = spent (or earned, for income categories). */
+  actual: Cents
+  /** Carried in from the previous period, when the line rolls over. */
+  rollover: Cents
+  rollsOver: boolean
+  average: Cents
+}
+export interface BudgetView {
+  period: BudgetPeriod
+  start: IsoDate
+  end: IsoDate
+  income: BudgetLine[]
+  expenses: BudgetLine[]
+  daysLeft: number
+}
+
+export interface Goal {
+  id: string
+  name: string
+  emoji: string
+  target: Cents
+  targetDate: IsoDate | null
+  monthlyContribution: Cents
+  /** Progress is the linked accounts' balance, or a number typed in by hand. */
+  funding: { type: 'accounts'; accountIds: string[] } | { type: 'manual'; saved: Cents }
+  saved: Cents
+}
+export type GoalDraft = Omit<Goal, 'id' | 'saved'> & { id?: string }
+
+export interface Holding {
+  id: string
+  accountId: string
+  accountName: string
+  ticker: string | null
+  name: string
+  assetClass: 'stock' | 'etf' | 'mutual fund' | 'bond' | 'crypto' | 'cash' | 'other'
+  quantity: number
+  price: number
+  value: Cents
+  costBasis: Cents | null
+  /** Change since the previous close we have on file. Null when there is only one price. */
+  dayChange: Cents | null
+  prices: { date: IsoDate; price: number }[]
+}
+
+export interface InvestmentActivity {
+  id: string
+  accountName: string
+  date: IsoDate
+  type: 'buy' | 'sell' | 'dividend' | 'interest' | 'fee' | 'transfer'
+  ticker: string | null
+  name: string
+  quantity: number
+  amount: Cents
+}
+
+export interface Portfolio {
+  holdings: Holding[]
+  activity: InvestmentActivity[]
+  history: { date: IsoDate; value: Cents }[]
+}
+
+export interface Debt {
+  accountId: string
+  name: string
+  type: 'credit card' | 'student loan' | 'mortgage' | 'auto loan' | 'other'
+  /** Positive amount owed. */
+  owed: Cents
+  /** Fraction, 0.2099 = 20.99%. */
+  apr: number | null
+  minimumPayment: Cents | null
+  nextDueDate: IsoDate | null
+  isOverdue: boolean
+  creditLimit: Cents | null
+  originalPrincipal: Cents | null
+  ytdInterest: Cents | null
+}
+
+export interface NetWorthPoint {
+  date: IsoDate
+  assets: Cents
+  /** Negative. */
+  debts: Cents
+  net: Cents
+}
+
+export interface CashFlowMonth {
+  month: IsoMonth
+  income: Cents
+  /** Positive amount spent. */
+  expenses: Cents
+}
+export interface CategoryTotal {
+  category: Category
+  /** Positive for spending in expense categories and earnings in income categories. */
+  total: Cents
+  count: number
+}
+export interface CashFlow {
+  months: CashFlowMonth[]
+  byCategory: CategoryTotal[]
+  byMerchant: { merchant: string; total: Cents; count: number }[]
+}
+
+/** What the accounts say about a tax year. The estimate itself is shared/tax.ts. */
+export interface TaxFacts {
+  year: number
+  /** Paychecks as they landed, after withholding. */
+  netWages: Cents
+  interest: Cents
+  dividends: Cents
+  realizedShortTerm: Cents
+  realizedLongTerm: Cents
+  /** True when some sales had no cost basis on file. */
+  gainsIncomplete: boolean
+  mortgageInterest: Cents
+  studentLoanInterest: Cents
+  taxPayments: Cents
+  deductibleSpending: { category: Category; total: Cents }[]
+}
+
+export type FilingStatus = 'single' | 'married' | 'head'
+
+export interface Settings {
+  theme: 'system' | 'light' | 'dark'
+  filingStatus: FilingStatus
+  stateTaxRate: number
+  birthYear: number | null
+  /** Gross yearly salary, when the owner has typed it in. */
+  grossSalary: Cents | null
+  retirementContributionRate: number
+}
+
+export interface AppStatus {
+  profile: Profile
+  /** `keysFile` is the full path of the file the keys belong in. */
+  plaid: { keysFile: string } & ({ configured: false } | { configured: true; environment: 'sandbox' | 'production' })
+}
+
+export interface SyncReport {
+  connections: number
+  added: number
+  modified: number
+  removed: number
+  errors: { institution: string; message: string }[]
+}
+
+export interface Api {
+  getStatus(): AppStatus
+  setProfile(profile: Profile): AppStatus
+
+  getSettings(): Settings
+  saveSettings(patch: Partial<Settings>): Settings
+
+  listConnections(): Connection[]
+  /** Opens Plaid's own page in the browser and resolves once the owner finishes there. Pass a connection id to sign in to that bank again. */
+  connectBank(connectionId?: string): { type: 'connected'; institution: string } | { type: 'cancelled' }
+  /** Ends a waiting connectBank, which then resolves as cancelled. Does nothing when none is waiting. */
+  cancelConnect(): void
+  /** Sandbox only: adds a fake bank without the browser step. */
+  connectSandboxBank(): { type: 'connected'; institution: string }
+  removeConnection(id: string): void
+  sync(): SyncReport
+
+  listAccounts(): Account[]
+  updateAccount(input: { id: string; name?: string; hidden?: boolean }): void
+  addManualAccount(input: { name: string; kind: AccountKind; subtype: string; balance: Cents }): void
+  setManualBalance(input: { id: string; balance: Cents }): void
+  deleteManualAccount(id: string): void
+  getNetWorth(input: { from: IsoDate }): NetWorthPoint[]
+
+  listTransactions(filter: TransactionFilter): TransactionPage
+  updateTransactions(input: { ids: string[]; patch: TransactionPatch }): void
+  addTransaction(input: { accountId: string; date: IsoDate; merchant: string; amount: Cents; categoryId: string }): void
+  /** Only for transactions added by hand. */
+  deleteTransaction(id: string): void
+  /** Parts must add up to the original amount. An empty list undoes the split. */
+  splitTransaction(input: { id: string; parts: { amount: Cents; categoryId: string }[] }): void
+  exportTransactions(filter: TransactionFilter): { type: 'saved'; path: string } | { type: 'cancelled' }
+
+  listCategories(): Category[]
+  saveCategory(input: Omit<Category, 'id' | 'builtin'> & { id?: string }): Category
+  deleteCategory(input: { id: string; moveTo: string }): void
+
+  listRules(): Rule[]
+  /** Saves the rule and applies it to past transactions the owner has not set by hand. */
+  saveRule(draft: RuleDraft): { changed: number }
+  previewRule(draft: RuleDraft): { matches: number; sample: Transaction[] }
+  deleteRule(id: string): void
+  reorderRules(ids: string[]): void
+
+  listRecurring(): Recurring[]
+  /** Marks this transaction's merchant as recurring by hand. */
+  addRecurring(input: { transactionId: string; cadence: Cadence }): void
+  updateRecurring(input: { id: string; status?: Recurring['status']; cadence?: Cadence }): void
+
+  getBudget(input: { period: BudgetPeriod; start: IsoDate }): BudgetView
+  setBudget(input: { categoryId: string; period: BudgetPeriod; amount: Cents; rollsOver: boolean }): void
+
+  listGoals(): Goal[]
+  saveGoal(draft: GoalDraft): void
+  deleteGoal(id: string): void
+
+  getPortfolio(): Portfolio
+  listDebts(): Debt[]
+  getCashFlow(input: { from: IsoDate; to: IsoDate }): CashFlow
+  getTaxFacts(input: { year: number }): TaxFacts
+
+  listPlans(): Plan[]
+  savePlan(plan: Plan): void
+  deletePlan(id: string): void
+  /** Balances, income and spending read from the accounts, for starting a plan. */
+  getPlanSeed(): PlanSeed
+}
+
+export type ApiMethod = keyof Api
+export type ApiInput<M extends ApiMethod> = Parameters<Api[M]>
+export type ApiOutput<M extends ApiMethod> = Awaited<ReturnType<Api[M]>>
+/** What the main process implements: the same methods, sync or async. */
+export type ApiHandlers = {
+  [M in ApiMethod]: (...input: ApiInput<M>) => ApiOutput<M> | Promise<ApiOutput<M>>
+}
+/** What the renderer calls. */
+export type ApiClient = { [M in ApiMethod]: (...input: ApiInput<M>) => Promise<ApiOutput<M>> }
+export type ApiResult = { ok: true; value: unknown } | { ok: false; message: string }

@@ -1,0 +1,67 @@
+{
+  "name": "trading-guidebook",
+  "productName": "Plotline",
+  "version": "0.1.0",
+  "description": "A local desktop app for tracking money and planning a whole life of it.",
+  "main": "./out/main/index.js",
+  "author": "Blaise Skoletsky",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "package": "electron-vite build && electron-builder --win"
+  },
+  "dependencies": {
+    "plaid": "^53.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@fontsource-variable/hanken-grotesk": "^5.3.1",
+    "@tanstack/react-query": "^5.108.9",
+    "@types/d3-scale": "^4.0.9",
+    "@types/d3-shape": "^3.2.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "d3-scale": "^4.0.3",
+    "d3-shape": "^3.2.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "lucide-react": "^1.94.0",
+    "playwright": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  },
+  "build": {
+    "appId": "local.trading-guidebook",
+    "files": [
+      "out/**",
+      "!**/*.map"
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "artifactName": "${productName} Setup ${version}.${ext}"
+    }
+  }
+}

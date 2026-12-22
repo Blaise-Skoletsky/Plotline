@@ -1,0 +1,106 @@
+/* The petrol band runs into the sidebar, so the page edge padding is taken back here. */
+.page:has(> .plan) { padding: 0; }
+.plan { --band: var(--petrol); --line-color: var(--on-petrol); --pin: var(--marigold); padding-bottom: 56px; }
+:root[data-theme='dark'] .plan { --band: color-mix(in oklab, var(--petrol-2) 62%, var(--petrol)); }
+.plan-width { max-width: 1304px; margin: 0 auto; padding: 0 32px; }
+.plan-head { background: var(--band); color: var(--on-petrol); padding: 22px 0 10px; }
+.plan-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.plan-bar h1 { margin-right: auto; min-width: 0; }
+.menu-title { display: inline-flex; align-items: center; gap: 6px; max-width: 420px; padding: 2px 6px; margin-left: -6px; border: 0; border-radius: var(--r-s); background: none; color: var(--on-petrol); font: inherit; letter-spacing: inherit; cursor: pointer; }
+.menu-title svg { color: var(--on-petrol-2); flex: none; }
+.btn.on-dark { background: transparent; border-color: color-mix(in oklab, var(--on-petrol) 24%, transparent); color: var(--on-petrol); }
+.btn.on-dark:hover:enabled { background: color-mix(in oklab, var(--on-petrol) 10%, transparent); }
+.plan-head .seg { background: color-mix(in oklab, var(--on-petrol) 12%, transparent); }
+.plan-head .seg button { color: var(--on-petrol-2); } .plan-head .seg button[aria-pressed='true'] { background: var(--on-petrol); color: var(--petrol); box-shadow: none; }
+.plan-head :focus-visible, .plan-stage :focus-visible { outline-color: var(--marigold); }
+.plan-summary { margin: 16px 0 4px; }
+.sentence { font-size: 23px; line-height: 1.35; font-weight: 450; letter-spacing: -.015em; color: var(--on-petrol-2); max-width: 62ch; text-wrap: pretty; }
+.sentence b { font-weight: 650; color: var(--on-petrol); font-variant-numeric: tabular-nums; }
+.sentence b.bad { color: color-mix(in oklab, var(--c4) 55%, white); }
+.missed { margin-top: 6px; color: color-mix(in oklab, var(--marigold) 70%, white); }
+
+/* The life line stays in view while the levers under it move it. */
+.plan-stage { position: sticky; top: 0; z-index: 4; background: var(--band); color: var(--on-petrol); padding: 6px 0 14px; }
+@media (max-height: 679px) { .plan-stage { position: static; } }
+.lifeline { user-select: none; }
+.lifeline svg { touch-action: pan-y; border-radius: var(--r-s); }
+.lifeline text { fill: var(--on-petrol-2); }
+.lifeline .grid { stroke: color-mix(in oklab, var(--on-petrol) 11%, transparent); }
+.lifeline .life { fill: none; stroke: var(--line-color); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.lifeline .ground { fill: var(--on-petrol); opacity: .07; }
+.lifeline .what-if-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.lifeline .stem { color: var(--marigold); pointer-events: none; }
+.lifeline .stem line { stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 2 4; opacity: .7; }
+.lifeline .stem circle { fill: currentColor; stroke: var(--band); stroke-width: 2; }
+.lifeline .stem[data-active] line { stroke-dasharray: none; opacity: 1; }
+.lifeline .cross { stroke: var(--on-petrol); opacity: .45; } .lifeline .read { stroke: var(--band); stroke-width: 2; }
+.lifeline .short { stroke: var(--c4); stroke-width: 5; }
+.lifeline .tip { color: var(--ink); }
+.reveal { animation: reveal .9s cubic-bezier(.3, .1, .2, 1); } @keyframes reveal { from { clip-path: inset(-20px 100% -20px 0); } to { clip-path: inset(-20px 0 -20px 0); } }
+.pins { position: relative; margin-top: 2px; }
+.pin { position: absolute; display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 8px 0 0; border: 0; border-radius: 13px; background: var(--band); color: var(--on-petrol); font-size: 13px; font-weight: 560; white-space: nowrap; cursor: grab; touch-action: none; }
+.pin[data-flip] { flex-direction: row-reverse; padding: 0 0 0 8px; }
+.pin > i { position: absolute; bottom: 100%; left: 12px; width: 2px; background: var(--pin); opacity: .4; pointer-events: none; } .pin[data-flip] > i { left: auto; right: 12px; }
+.pin .dot { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--pin); color: #1c1503; flex: none; }
+.pin .name { font-variant-numeric: tabular-nums; }
+.pin[data-icon-only] { padding: 0; } .pin[data-icon-only] .name { display: none; }
+.pin[data-icon-only]:is(:hover, :focus-visible, [data-active]) { padding-right: 8px; z-index: 9 !important; } .pin[data-icon-only]:is(:hover, :focus-visible, [data-active]) .name { display: block; }
+.pin:hover .name { text-decoration: underline; text-underline-offset: 3px; }
+.pin[data-active] { cursor: grabbing; z-index: 2; } .pin[data-active] .dot { box-shadow: 0 0 0 4px color-mix(in oklab, var(--pin) 35%, transparent); }
+.pin[data-short] .dot { background: transparent; color: var(--pin); border: 2px dashed var(--pin); }
+.lifeline[data-dragging] { cursor: grabbing; }
+
+.plan-body { display: grid; gap: 20px; padding-top: 20px; } .plan-body > * { min-width: 0; }
+
+/* What-ifs */
+.what-ifs { display: grid; gap: 12px; }
+.what-if-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .what-if-row h2 { margin-right: 4px; }
+.what-if { display: flex; align-items: stretch; border-radius: var(--r-m); background: var(--surface); overflow: clip; }
+.what-if .toggle { display: flex; align-items: center; gap: 10px; padding: 8px 4px 8px 12px; border: 0; background: none; text-align: left; cursor: pointer; }
+.what-if .toggle b { display: block; font-weight: 600; }
+.what-if .box { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; border: 2px solid var(--what-if); color: var(--surface); flex: none; } .what-if[data-on] .box { background: var(--what-if); }
+.what-if .adjust { display: grid; place-items: center; width: 34px; border: 0; background: none; color: var(--ink-2); cursor: pointer; } .what-if button:hover { background: var(--sunken); }
+.what-if[data-open] .adjust svg { transform: rotate(180deg); }
+.what-if button:focus-visible { outline-offset: -2px; border-radius: var(--r-m); }
+.what-if-editor { display: grid; gap: 18px; border-top: 3px solid var(--what-if); }
+.what-if-editor .name { max-width: 320px; font-weight: 600; }
+.what-if-body { display: grid; gap: 20px 32px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
+.what-if-body .own-event { grid-column: 1 / -1; display: grid; gap: 14px; justify-items: start; } .own-event > * { width: 100%; } .own-event > .btn { width: auto; }
+.own-event .event-fields { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.own-event .event-fields > :first-child { grid-column: auto; }
+.planned { display: grid; gap: 8px; } .lever-stack { display: grid; gap: 14px; }
+
+/* Levers */
+.plan fieldset { border: 0; padding: 0; margin: 0; min-width: 0; } .plan legend { padding: 0; margin-bottom: 10px; font-weight: 600; color: var(--ink-2); }
+.lever-groups { display: grid; gap: 24px 36px; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); align-items: start; }
+.lever { display: grid; grid-template-columns: 1fr 112px; align-items: center; column-gap: 10px; row-gap: 2px; margin-bottom: 12px; }
+.lever > label { font-weight: 520; } .lever .slider, .lever .hint { grid-column: 1 / -1; } .lever .hint { font-size: 12.5px; color: var(--ink-3); }
+.lever:has(> .btn) { grid-template-columns: 1fr 112px 28px; } .lever > .btn { grid-row: 1; grid-column: 3; width: 28px; padding: 0; }
+.lever .input { height: 30px; text-align: right; } .lever .affix > span { line-height: 30px; }
+.more { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 12px; } .more > summary { cursor: pointer; font-weight: 570; width: max-content; border-radius: var(--r-s); } .more[open] > summary { margin-bottom: 16px; }
+
+/* Events */
+.event-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px 28px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+.event-list li { display: flex; align-items: center; gap: 10px; } .event-list li > button { display: flex; flex: 1; min-width: 0; align-items: center; gap: 12px; padding: 7px 8px; margin-left: -8px; border: 0; border-radius: var(--r-s); background: none; text-align: left; cursor: pointer; }
+.event-list li > button:hover { background: var(--sunken); } .event-list li svg { color: var(--marigold); flex: none; } .event-list b { display: block; font-weight: 580; } .event-list .small { display: block; }
+.event-list li[data-off] > button { opacity: .55; }
+.event-fields { display: grid; gap: 14px; grid-template-columns: 1fr 1fr; align-items: start; } .event-fields > :first-child, .event-fields > .check { grid-column: 1 / -1; }
+.check .hint { display: block; font-size: 12.5px; color: var(--ink-3); } .until { gap: 6px; } .until .affix { flex: 0 0 64px; } .until .input { padding-inline: 8px; }
+.facts { margin: 0; padding: 14px 16px; border-radius: var(--r-m); background: var(--wash); display: grid; gap: 6px; } .facts > div { display: flex; justify-content: space-between; gap: 12px; } .facts dd { margin: 0; font-weight: 640; font-variant-numeric: tabular-nums; }
+.plan dialog.drawer::backdrop { background: transparent; }
+
+/* Menu */
+.menu { position-area: bottom span-right; position-try-fallbacks: flip-inline, flip-block; margin: 6px 0; padding: 6px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--raised); color: var(--ink); box-shadow: var(--shadow); min-width: 220px; font: 400 14px/1.45 'Hanken Grotesk Variable', 'Segoe UI', sans-serif; letter-spacing: 0; max-height: 70vh; }
+.menu.wide:popover-open { display: grid; grid-template-columns: 1fr 1fr; width: 480px; }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
+.menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--r-s); background: none; text-align: left; cursor: pointer; } .menu-item:hover:enabled { background: var(--sunken); }
+.menu-item svg { color: var(--ink-3); flex: none; } .menu-item:disabled { color: var(--ink-3); cursor: default; } .menu-item .small { display: block; } .menu-item[aria-current] { font-weight: 640; }
+
+/* Views */
+.views > header { flex-wrap: wrap; }
+.year-table { overflow-x: auto; } .when { gap: 4px 6px; }
+@media (max-width: 1100px) { .year-table { font-size: 13px; } .year-table .table :is(th, td) { padding-inline: 5px; } } .views .table thead th { background: var(--surface); }
+.expand { display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 0; background: none; font-weight: 600; cursor: pointer; } .expand svg { transition: transform .15s; color: var(--ink-3); } .expand[aria-expanded='true'] svg { transform: rotate(90deg); }
+.year-detail { display: grid; gap: 20px 32px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); padding: 10px 0 16px; } .year-detail h3 { margin-bottom: 6px; } .year-detail dl { margin: 0; }
+.year-detail dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; } .year-detail dd { margin: 0; font-variant-numeric: tabular-nums; } .year-detail .total { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 5px; font-weight: 640; }
+.first-plan { display: grid; gap: 16px; max-width: 340px; margin: 0 auto; padding-bottom: 36px; }

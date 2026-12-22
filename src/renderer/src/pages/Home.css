@@ -1,0 +1,23 @@
+/* The top band carries the sidebar's color across the page. It resets the ink so shared charts read on it. */
+.home-top { --ink: var(--on-petrol); --ink-2: var(--on-petrol-2); --ink-3: var(--on-petrol-2); --line: var(--petrol-2); --surface: var(--petrol); --sunken: var(--petrol-2); --raised: #245f5e; --action: var(--marigold);
+  color: var(--ink); background: var(--petrol); margin-top: -26px; padding: 26px 0 18px; box-shadow: 0 0 0 100vmax var(--petrol); clip-path: inset(0 -100vmax); }
+:root[data-theme='dark'] .home-top { --raised: #2a5154; }
+.home-top .tip { --raised: #0a2c2f; }
+.home-worth { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 24px; margin-bottom: 14px; }
+.home-worth h1 { font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--ink-2); }
+.home-worth .figure { font-size: 58px; font-weight: 600; letter-spacing: -.03em; line-height: 1.05; border: 0; background: none; padding: 0; cursor: pointer; display: block; }
+.home-worth > :last-child { margin-left: auto; }
+.home-plan { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; padding-top: 12px; } .home-plan .link { color: var(--marigold); }
+.home-month { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr); gap: 24px 40px; }
+.home-month h2, .home-head h2 { font-size: 16px; }
+.home-lead { font-size: 24px; font-weight: 630; letter-spacing: -.02em; line-height: 1.25; }
+.home-budget { display: grid; gap: 14px; align-content: start; } .home-budget .line { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; display: grid; gap: 6px; width: 100%; } .home-budget .line:hover .truncate { text-decoration: underline; text-underline-offset: 3px; }
+.home-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.home-tx { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; padding: 9px 20px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; cursor: pointer; } .home-tx:hover { background: var(--sunken); } .home-tx:focus-visible { outline-offset: -2px; } .home-tx:last-child { padding-bottom: 14px; }
+.home-tx .tx-dot { display: inline-block; margin-left: 8px; vertical-align: 1px; }
+.home-bills { list-style: none; margin: 0; padding: 0; } .home-bills li { display: grid; grid-template-columns: 78px 24px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.home-open { padding: 6px 0; } .home-open .home-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 16px; align-items: center; width: 100%; padding: 9px 0; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; cursor: pointer; } .home-open .home-row:hover .truncate { text-decoration: underline; text-underline-offset: 3px; }
+.home-open .home-row .r { min-width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
+.home-stack { gap: 24px; align-content: start; } .home-recent.panel > header { padding-top: 18px; min-height: 46px; }
+.home-open .home-goal { grid-template-columns: 1fr; gap: 7px; padding: 10px 0 12px; }
+@media (max-width: 1060px) { .home-month { grid-template-columns: 1fr; } }

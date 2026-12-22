@@ -1,0 +1,7 @@
+.an-report-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.an-report-filters .input { width: auto; }
+.an-report-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 32px; flex-wrap: wrap; margin-bottom: 18px; }
+.an-report-head .legend { max-width: 560px; justify-content: flex-end; }
+.an-sankey text { font-size: 12.5px; fill: var(--ink-2); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; } .an-sankey text .v { fill: var(--ink); font-weight: 600; }
+.an-sankey .an-ribbon { transition: opacity .12s; } .an-sankey [role='button'] { cursor: pointer; }
+.an-sankey [role='button']:focus-visible { outline: 2px solid var(--action); outline-offset: 1px; }

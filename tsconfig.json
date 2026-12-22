@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "target": "ES2023", "module": "ESNext", "moduleResolution": "bundler",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"], "jsx": "react-jsx",
+    "strict": true, "noUncheckedIndexedAccess": true, "noImplicitOverride": true,
+    "skipLibCheck": true, "noEmit": true, "isolatedModules": true, "verbatimModuleSyntax": true,
+    "types": ["node", "vite/client"],
+    "paths": { "@shared/*": ["./src/shared/*"], "@ui": ["./src/renderer/src/ui/index.ts"], "@/*": ["./src/renderer/src/*"] }
+  },
+  "include": ["src", "scripts", "*.config.ts"]
+}

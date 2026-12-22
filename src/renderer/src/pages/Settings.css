@@ -1,0 +1,10 @@
+.set { display: grid; grid-template-columns: minmax(170px, 3fr) minmax(0, 7fr); gap: 14px 44px; padding: 26px 0; border-top: 1px solid var(--line); }
+.set:first-child { border-top: 0; padding-top: 6px; }
+.set > div:first-child p { color: var(--ink-2); font-size: 13.5px; margin-top: 4px; }
+.set > div:last-child { display: grid; gap: 14px; align-content: start; }
+.set code { font: inherit; font-weight: 600; background: var(--sunken); padding: 1px 6px; border-radius: 4px; }
+.profile-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.profile-pick button { text-align: left; padding: 13px 15px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); cursor: pointer; display: grid; gap: 3px; align-content: start; } .profile-pick button:hover { border-color: var(--ink-3); }
+.profile-pick button[aria-pressed='true'] { border-color: var(--action); box-shadow: inset 0 0 0 1px var(--action); background: var(--wash); }
+.profile-pick b { font-weight: 620; }
+.settings { max-width: 980px; }

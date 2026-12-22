@@ -1,0 +1,11 @@
+.rule { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 12px 9px 12px; border-top: 1px solid var(--line); background: var(--surface); }
+.rule:first-child { border-top: 0; } .rule.over { box-shadow: inset 0 2px 0 var(--action); } .rule.dragging { opacity: .4; }
+.rule .grip { cursor: grab; color: var(--ink-3); display: grid; place-items: center; height: 28px; }
+.rule .say { border: 0; background: none; padding: 4px 0; text-align: left; cursor: pointer; line-height: 1.5; } .rule .say:hover b { color: var(--action); }
+.rule b { font-weight: 620; }
+.rule-line { display: grid; grid-template-columns: 170px 130px minmax(0, 1fr) 32px; gap: 8px; align-items: center; } .rule-line.act { grid-template-columns: 170px minmax(0, 1fr) 32px; }
+.rule-preview { border-radius: var(--r-m); background: var(--sunken); padding: 12px 14px; min-height: 216px; }
+.rule-preview .hit { display: grid; grid-template-columns: 62px minmax(0, 1fr) minmax(0, 150px) 90px; gap: 10px; padding: 4px 0; } .rule-preview .hit > :last-child { text-align: right; }
+.cats { columns: 3 280px; column-gap: 20px; } .cats > section { break-inside: avoid; margin-bottom: 20px; }
+.cat-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; margin: 0 -8px; border: 0; border-radius: var(--r-s); background: none; cursor: pointer; text-align: left; } .cat-row:hover { background: var(--sunken); }
+.emoji-grid { display: flex; flex-wrap: wrap; gap: 2px; } .emoji-grid button { width: 34px; height: 34px; border: 0; border-radius: var(--r-s); background: none; font-size: 18px; cursor: pointer; } .emoji-grid button:hover { background: var(--sunken); } .emoji-grid button[aria-pressed='true'] { background: var(--wash); outline: 2px solid var(--action); outline-offset: -2px; }

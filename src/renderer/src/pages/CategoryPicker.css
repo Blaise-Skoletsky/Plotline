@@ -1,0 +1,17 @@
+.pop { position: fixed; inset: auto; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--raised); color: var(--ink); box-shadow: var(--shadow); overflow: hidden; }
+.pop .pop-body { padding: 14px; display: grid; gap: 12px; }
+.pop .pop-list { max-height: 312px; overflow-y: auto; padding: 4px 6px 8px; overscroll-behavior: contain; }
+.pop .pop-search { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; height: 40px; padding: 0 14px; background: none; }
+.pop .pop-search:focus { outline: 0; border-bottom-color: var(--action); }
+.pop .pop-group { padding: 9px 8px 3px; font-size: 12.5px; color: var(--ink-3); }
+.pop .pop-option { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: var(--r-s); background: none; text-align: left; cursor: pointer; }
+.pop .pop-option[data-active='true'] { background: var(--wash); }
+.pop .pop-option:hover { background: var(--sunken); } .pop .pop-option[data-active='true']:hover { background: var(--wash); }
+.pop .pop-option svg { margin-left: auto; color: var(--action); flex: none; }
+.pop .pop-option input { accent-color: var(--action); width: 15px; height: 15px; margin: 0; }
+.pop .pop-none { padding: 18px 14px; color: var(--ink-2); }
+.emoji { width: 1.35em; text-align: center; flex: none; line-height: 1; }
+.cat-field { justify-content: flex-start; width: 100%; font-weight: 450; }
+.cat-field svg { margin-left: auto; color: var(--ink-3); flex: none; }
+.link { border: 0; background: none; padding: 0; color: var(--action); font-weight: 570; cursor: pointer; text-align: left; }
+.link:hover { text-decoration: underline; text-underline-offset: 3px; }
