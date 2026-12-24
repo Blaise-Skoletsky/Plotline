@@ -12,3 +12,8 @@
 .an-budget-help { display: flex; align-items: center; justify-content: space-between; gap: 6px 14px; font-size: 13px; color: var(--ink-2); } .an-budget-help label { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .an-budget-table .meter.whole > i { background: var(--gain); }
 @media (max-width: 1100px) { .an-budget-table .c-name { width: 30%; } .an-budget-table .c-num { width: 82px; } .an-budget-table .c-amount { width: 112px; } .an-budget-table .c-left { width: 118px; padding-left: 0; } .an-budget-help { flex-wrap: wrap; } }
+
+.an-shares { display: grid; gap: 18px; align-content: center; min-height: 100px; } .an-shares > div { display: grid; gap: 7px; } .an-shares .meter { height: 14px; border-radius: 6px; } .an-shares .meter > i { border-radius: 6px; } .an-shares .meter.planned > i { background: var(--gain); }
+.an-budget-table .section > * { padding-block: 12px; background: var(--sunken); vertical-align: top; } .an-budget-table tbody + tbody .section:first-child > * { padding-top: 12px; } .an-budget-table .section th { font-size: 18px; letter-spacing: -.01em; } .an-budget-table .section b { display: block; font-size: 18px; font-weight: 650; letter-spacing: -.01em; }
+.an-budget-table .carried { font-weight: 400; }
+.an-budget-table tr:not(.section, .group) > td:first-child { padding-left: 32px; } .an-budget-table .group .loss { color: var(--loss); }

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { RuleDraft, Transaction } from '@shared/types'
+import { allocation, fitting } from '@shared/budget'
 import { newPlan, project } from '@shared/project'
 import type { Core } from './core'
 import { account, FakePlaid, purchase, start, type Harness } from './testing/harness'
@@ -121,6 +122,7 @@ describe('transfers and card payments', () => {
 describe('budgets', () => {
   it('carries what is left, or overspent, from each period since the budget was set', async () => {
     const { core, checking, setToday } = await withChecking('2026-03-10')
+    await core.setBudget({ categoryId: 'paychecks', period: 'month', amount: 500_000, rollsOver: false })
     await core.setBudget({ categoryId: 'groceries', period: 'month', amount: 50_000, rollsOver: true })
     await core.setBudget({ categoryId: 'restaurants', period: 'month', amount: 20_000, rollsOver: false })
     setToday('2026-05-20')
@@ -141,6 +143,7 @@ describe('budgets', () => {
 
   it('keeps weekly budgets apart, with weeks from Sunday to Saturday', async () => {
     const { core, checking } = await withChecking('2026-06-17')
+    await core.setBudget({ categoryId: 'paychecks', period: 'week', amount: 100_000, rollsOver: false })
     await core.setBudget({ categoryId: 'coffee', period: 'week', amount: 1500, rollsOver: false })
     for (const [date, amount] of [['2026-06-13', -100], ['2026-06-14', -200], ['2026-06-17', -400]] as const) await core.addTransaction({ accountId: checking, date, merchant: 'Cafe', amount, categoryId: 'coffee' })
     const week = await core.getBudget({ period: 'week', start: '2026-06-17' })
@@ -164,6 +167,54 @@ describe('budgets', () => {
     expect(await pets()).toMatchObject([{ category: { id: 'pets' }, budget: 0, actual: 0, average: 3000 }])
     await core.addTransaction({ accountId: checking, date: '2026-06-02', merchant: 'Vet', amount: -50_000, categoryId: 'pets' })
     expect(await pets()).toMatchObject([{ actual: 50_000, average: 3000 }])
+  })
+
+  const set = (core: Core, categoryId: string, amount: number) => core.setBudget({ categoryId, period: 'month', amount, rollsOver: false })
+  const june = (core: Core) => core.getBudget({ period: 'month', start: '2026-06-01' })
+
+  it('cannot hand out more than the income, but can always be lowered', async () => {
+    const { core } = await withChecking('2026-06-17')
+    expect(() => set(core, 'rent', 1)).toThrow('Set your income first')
+    await set(core, 'paychecks', 500_000)
+    await set(core, 'rent', 300_000)
+    expect(() => set(core, 'groceries', 200_001)).toThrow('$2,000 here')
+    await set(core, 'groceries', 200_000)
+    expect(allocation(await june(core))).toEqual({ income: 500_000, budgeted: 500_000, left: 0 })
+    expect(() => set(core, 'coffee', 100)).toThrow('All of your income is budgeted')
+    await set(core, 'paychecks', 400_000)
+    expect(allocation(await june(core)).left).toBe(-100_000)
+    await set(core, 'rent', 250_000)
+    expect(() => set(core, 'rent', 260_000)).toThrow()
+    expect(allocation(await june(core)).left).toBe(-50_000)
+  })
+
+  it('counts on the usual income until an amount is typed, even when that amount is zero', async () => {
+    const { core, checking } = await withChecking('2026-06-17')
+    for (const month of ['04', '05']) await core.addTransaction({ accountId: checking, date: `2026-${month}-01`, merchant: 'Work', amount: 400_000, categoryId: 'paychecks' })
+    await core.addTransaction({ accountId: checking, date: '2026-06-03', merchant: 'Refund', amount: 9_000, categoryId: 'other-income' })
+    // April is the first month and starts on its first day, so both months count.
+    expect(allocation(await june(core)).income).toBe(409_000)
+    await set(core, 'paychecks', 0)
+    expect(allocation(await june(core)).income).toBe(9_000)
+  })
+
+  it('lets extra income be budgeted once it arrives', async () => {
+    const { core, checking } = await withChecking('2026-06-17')
+    await set(core, 'paychecks', 400_000)
+    await core.addTransaction({ accountId: checking, date: '2026-06-02', merchant: 'Work', amount: 550_000, categoryId: 'paychecks' })
+    await set(core, 'rent', 500_000)
+    expect(allocation(await june(core)).left).toBe(50_000)
+    expect(allocation(await core.getBudget({ period: 'month', start: '2026-07-01' })).left).toBe(-100_000)
+  })
+
+  it('fills only the usual amounts that fit', async () => {
+    const { core, checking } = await withChecking('2026-06-17')
+    for (const [categoryId, amount] of [['rent', 200_000], ['groceries', 90_000], ['coffee', 5_000]] as const) await core.addTransaction({ accountId: checking, date: '2026-05-01', merchant: 'Shop', amount: -amount, categoryId })
+    const { expenses } = await june(core)
+    const ids = (left: number) => fitting(expenses, left).map((l) => l.category.id).sort()
+    expect(ids(295_000)).toEqual(['coffee', 'groceries', 'rent'])
+    expect(ids(206_000)).toEqual(['coffee', 'rent'])
+    expect(ids(0)).toEqual([])
   })
 })
 

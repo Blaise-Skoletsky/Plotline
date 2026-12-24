@@ -1,4 +1,5 @@
 import type { ApiInput, BudgetLine, BudgetPeriod, BudgetView, Category, IsoDate } from '@shared/types'
+import { allocation } from '@shared/budget'
 import { daysBetween, periodEnd, periodStart, shiftPeriod } from './dates'
 import type { Database } from './db'
 
@@ -56,8 +57,8 @@ export function getBudget(db: Database, period: BudgetPeriod, date: IsoDate, tod
     const budget = now?.amount ?? 0
     const average = fullPeriods.length ? Math.round(fullPeriods.reduce((sum, p) => sum + actualIn(p), 0) / fullPeriods.length) : 0
     // The usual amount alone keeps a line, for a bill that has not arrived yet.
-    if (budget === 0 && rollover === 0 && average === 0 && !spent?.has(start)) continue
-    lines.push({ category, budget, actual: actualIn(start), rollover, rollsOver: now?.rollsOver === 1, average })
+    if (budget === 0 && !(now && category.kind === 'income') && rollover === 0 && average === 0 && !spent?.has(start)) continue
+    lines.push({ category, budget, isSet: now !== undefined, actual: actualIn(start), rollover, rollsOver: now?.rollsOver === 1, average })
   }
   const daysLeft = today > end ? 0 : daysBetween(today > start ? today : start, end) + 1
   return {
@@ -67,12 +68,22 @@ export function getBudget(db: Database, period: BudgetPeriod, date: IsoDate, tod
   }
 }
 
-/** Takes effect from the current period. Earlier periods keep the amount they had. */
+const dollars = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: cents % 100 ? 2 : 0 })
+
+/** Takes effect from the current period. Earlier periods keep the amount they had. Expenses can't be raised past the income. */
 export function setBudget(db: Database, input: ApiInput<'setBudget'>[0], today: IsoDate): void {
   if (!Number.isInteger(input.amount) || input.amount < 0) throw new Error('A budget must be zero or more.')
   const kind = db.get<{ kind: string }>('SELECT kind FROM categories WHERE id = ?', input.categoryId)?.kind
   if (!kind) throw new Error('That category no longer exists.')
   if (kind === 'transfer') throw new Error('Transfers are not income or spending, so they have no budget.')
+  if (kind === 'expense') {
+    const view = getBudget(db, input.period, today, today)
+    const before = view.expenses.find((l) => l.category.id === input.categoryId)?.budget ?? 0
+    const { income, left } = allocation(view)
+    if (input.amount > before && input.amount - before > left) {
+      throw new Error(income === 0 ? 'Set your income first, then budget from it.' : left <= 0 ? 'All of your income is budgeted. Lower another category first.' : `Your income leaves room for ${dollars(before + left)} here.`)
+    }
+  }
   db.run(`INSERT INTO budgets (category_id, period, start, amount, rolls_over) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT (category_id, period, start) DO UPDATE SET amount = excluded.amount, rolls_over = excluded.rolls_over`,
   input.categoryId, input.period, periodStart(input.period, today), input.amount, Number(input.rollsOver))

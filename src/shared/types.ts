@@ -152,6 +152,8 @@ export type BudgetPeriod = 'month' | 'week'
 export interface BudgetLine {
   category: Category
   budget: Cents
+  /** False until an amount is saved for it, so a saved zero can be told from no amount. */
+  isSet: boolean
   /** Positive = spent (or earned, for income categories). */
   actual: Cents
   /** Carried in from the previous period, when the line rolls over. */
