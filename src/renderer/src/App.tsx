@@ -19,6 +19,7 @@ import { Debts } from './pages/Debts'
 import { Taxes } from './pages/Taxes'
 import { Rules } from './pages/Rules'
 import { Settings } from './pages/Settings'
+import { Locked } from './pages/Locked'
 
 const pages: Record<PageId, { name: string; icon: LucideIcon; view: ComponentType }> = {
   home: { name: 'Home', icon: House, view: Home },
@@ -65,7 +66,14 @@ function useTheme() {
   }, [theme])
 }
 
+/** Until the data is open there is nothing to show but the way in. */
 export function App() {
+  const security = useApi('getSecurity').data
+  if (!security) return null
+  return security.state === 'open' ? <Open /> : <Locked state={security.state} />
+}
+
+function Open() {
   const [route, setRoute] = useState(readHash)
   useTheme()
   useEffect(() => {

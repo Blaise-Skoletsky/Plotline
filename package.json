@@ -1,7 +1,7 @@
 {
   "name": "trading-guidebook",
   "productName": "Plotline",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "description": "A local desktop app for tracking money and planning a whole life of it.",
   "main": "./out/main/index.js",
   "author": "Blaise Skoletsky",
@@ -13,9 +13,10 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "package": "electron-vite build && electron-builder --win && node scripts/archive-release.mjs"
+    "package": "electron-vite build && node scripts/notices.mjs && electron-builder --win --publish never && node scripts/archive-release.mjs"
   },
   "dependencies": {
+    "better-sqlite3-multiple-ciphers": "^13.2.0",
     "plaid": "^53.0.0",
     "zod": "^4.6.7"
   },
@@ -45,8 +46,28 @@
     "appId": "local.trading-guidebook",
     "files": [
       "out/**",
-      "!**/*.map"
+      "!**/*.map",
+      "!node_modules/better-sqlite3-multiple-ciphers/{deps,src}/**",
+      "!node_modules/better-sqlite3-multiple-ciphers/prebuilds/!(win32-x64.node)"
     ],
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "extraFiles": [
+      {
+        "from": "out/THIRD-PARTY-NOTICES.txt",
+        "to": "THIRD-PARTY-NOTICES.txt"
+      }
+    ],
+    "publish": null,
+    "npmRebuild": false,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
     "directories": {
       "output": "release",
       "buildResources": "build"

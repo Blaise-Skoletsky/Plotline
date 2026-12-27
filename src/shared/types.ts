@@ -287,7 +287,16 @@ export interface Settings {
   retirementContributionRate: number
 }
 
+export interface Security {
+  /** `lost` means there is data here that this system account cannot open. */
+  state: 'open' | 'locked' | 'lost'
+  hasPassword: boolean
+}
+/** Rates and minimums the bank did not send, typed in by the owner, by account id. */
+export type DebtTerms = Record<string, { apr?: number; minimum?: Cents }>
+
 export interface AppStatus {
+  version: string
   profile: Profile
   /** `keysFile` is the full path of the file the keys belong in. */
   plaid: { keysFile: string } & ({ configured: false } | { configured: true; environment: 'sandbox' | 'production' })
@@ -302,6 +311,21 @@ export interface SyncReport {
 }
 
 export interface Api {
+  /** While the state is not `open`, only this, unlock and startOver answer. */
+  getSecurity(): Security
+  unlock(password: string): void
+  /** Closes the data until the password is typed. Does nothing without a password. */
+  lock(): void
+  /** Null for `next` takes the password away. */
+  setPassword(input: { current: string | null; next: string | null }): void
+  /** Moves data that cannot be opened to a folder beside it, and begins empty. Deletes nothing. */
+  startOver(): void
+  createBackup(input: { password: string }): { type: 'saved'; path: string } | { type: 'cancelled' }
+  /** Replaces the owner's data. What was there is kept until the next restore. */
+  restoreBackup(input: { password: string }): { type: 'restored' } | { type: 'cancelled' }
+  /** Disconnects every bank at Plaid, then deletes all data. With `anyway`, a bank that cannot be reached does not stop it. */
+  deleteEverything(input: { anyway: boolean }): { type: 'deleted' } | { type: 'still connected'; banks: string[] }
+
   getStatus(): AppStatus
   setProfile(profile: Profile): AppStatus
 
@@ -359,6 +383,8 @@ export interface Api {
 
   getPortfolio(): Portfolio
   listDebts(): Debt[]
+  getDebtTerms(): DebtTerms
+  saveDebtTerms(terms: DebtTerms): void
   getCashFlow(input: { from: IsoDate; to: IsoDate }): CashFlow
   getTaxFacts(input: { year: number }): TaxFacts
 

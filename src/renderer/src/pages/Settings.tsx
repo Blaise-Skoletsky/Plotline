@@ -6,6 +6,7 @@ import { APP_NAME } from '@shared/brand'
 import { useApi, useChange } from '../data'
 import { ConnectBank } from './AccountsConnect'
 import { Connections, SyncSummary } from './AccountsConnections'
+import { SecuritySections } from './SettingsSecurity'
 import './Settings.css'
 
 const filing: { value: FilingStatus; label: string }[] = [{ value: 'single', label: 'Single' }, { value: 'married', label: 'Married, filing together' }, { value: 'head', label: 'Head of household' }]
@@ -98,6 +99,8 @@ export function Settings() {
           <div><h2>Tax details</h2><p>Used for the tax estimate and as the starting point of a life plan.</p></div>
           <div><TaxDetails key={profile} settings={settings.data} /></div>
         </section>
+        <SecuritySections profile={profile} />
+        <p className="small faint">{APP_NAME} {status.data.version}</p>
       </Panel>
       {connecting && <ConnectBank again={connecting.again} onClose={() => setConnecting(null)} />}
     </Page>

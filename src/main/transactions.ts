@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import type { SQLInputValue } from 'node:sqlite'
 import type { ApiInput, Transaction, TransactionFilter, TransactionPage, TransactionPatch } from '@shared/types'
 import { reclassify } from './classify'
-import type { Database } from './db'
+import type { Database, SqlValue } from './db'
 import { takeSnapshots } from './networth'
 import { refreshRecurring } from './recurring'
 
@@ -19,10 +18,10 @@ const toTransaction = (row: Row): Transaction =>
 /**
  * A split original is left out and its parts are listed in its place. Accounts the owner hid are left out unless asked for by id.
  */
-function where(filter: TransactionFilter): { sql: string; params: SQLInputValue[] } {
+function where(filter: TransactionFilter): { sql: string; params: SqlValue[] } {
   const parts = ['t.is_split = 0']
-  const params: SQLInputValue[] = []
-  const add = (sql: string, ...values: SQLInputValue[]): void => { parts.push(sql); params.push(...values) }
+  const params: SqlValue[] = []
+  const add = (sql: string, ...values: SqlValue[]): void => { parts.push(sql); params.push(...values) }
   const oneOf = (column: string, ids: string[]): void => add(`${column} IN (SELECT value FROM json_each(?))`, JSON.stringify(ids))
 
   if (filter.accountIds) oneOf('t.account_id', filter.accountIds)
@@ -70,8 +69,8 @@ export function updateTransactions(db: Database, ids: string[], patch: Transacti
   if (merchant === '') throw new Error('The merchant name cannot be empty.')
   if (patch.categoryId !== undefined) assertCategory(db, patch.categoryId)
   const sets: string[] = []
-  const params: SQLInputValue[] = []
-  const set = (column: string, value: SQLInputValue): void => { sets.push(`${column} = ?`); params.push(value) }
+  const params: SqlValue[] = []
+  const set = (column: string, value: SqlValue): void => { sets.push(`${column} = ?`); params.push(value) }
   if (patch.categoryId !== undefined) set('user_category', patch.categoryId)
   if (merchant !== undefined) set('user_merchant', merchant)
   if (patch.excluded !== undefined) set('user_excluded', Number(patch.excluded))

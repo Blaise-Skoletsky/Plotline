@@ -1,15 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import { rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { z } from 'zod'
 import { APP_NAME } from '@shared/brand'
 import { planSchema, type Plan } from '@shared/plan'
-import type { Account, AccountKind, ApiHandlers, AppStatus, Category, Connection, Goal, GoalDraft, IsoDate, Profile, Rule, RuleDraft } from '@shared/types'
+import type { Account, AccountKind, ApiHandlers, AppStatus, Category, Connection, DebtTerms, Goal, GoalDraft, IsoDate, Profile, Rule, RuleDraft } from '@shared/types'
 import { getBudget, listCategories, setBudget } from './budgets'
 import { matchingIds, reclassify, readRules } from './classify'
 import { localToday } from './dates'
-import { Database } from './db'
+import { makeBackup, readBackup } from './backup'
+import { Database, encryptInPlace } from './db'
 import { DEMO_VERSION, demoPlan, refreshDemo } from './demo'
-import type { Desktop } from './desktop'
+import { BACKUP_EXTENSION, type Desktop } from './desktop'
 import { getCashFlow, getPlanSeed, getTaxFacts, listDebts } from './insights'
 import { getPortfolio } from './investments'
 import { getNetWorth, takeSnapshots, weeklyTrends } from './networth'
@@ -17,6 +19,7 @@ import { Banks } from './plaid'
 import { addRecurring, listRecurring, refreshRecurring } from './recurring'
 import { SettingsStore } from './settings'
 import { addTransaction, assertCategory, deleteTransaction, listTransactions, splitTransaction, transactionsById, transactionsCsv, updateTransactions } from './transactions'
+import { checkPassword, Vault } from './vault'
 
 export interface CoreOptions {
   dataDir: string
@@ -25,35 +28,63 @@ export interface CoreOptions {
   /** Tests answer Plaid's requests here. */
   fetch?: typeof fetch
   pollEvery?: number
+  /** The data was closed behind its password, so the screen has to forget what it shows. */
+  onLocked?: () => void
 }
 /** The handlers plus a way to let go of the files. */
-export type Core = ApiHandlers & { close(): void }
+export type Core = ApiHandlers & {
+  close(): void
+  /** Locks when there is a password and nothing is running. */
+  lockIfIdle(): void
+}
 
 const TREND_WEEKS = 26
+/** Everything the app writes about its owner. The Plaid keys belong to the owner and are left alone. */
+const OWN_FILE = /^(data\.key|settings\.(enc|json)|(live|sandbox|demo)\.db)/
+const debtTerms = z.record(z.string(), z.object({ apr: z.number().min(0).max(10).optional(), minimum: z.number().int().min(0).optional() }))
 const DEMO_ONLY = 'Banks connect to your own data, not to the demo. Switch to your own data first.'
 const EMPTY_REPORT = { connections: 0, added: 0, modified: 0, removed: 0, errors: [] }
 
-export function createCore({ dataDir, desktop, clock = () => new Date(), fetch, pollEvery }: CoreOptions): Core {
+export function createCore({ dataDir, desktop, clock = () => new Date(), fetch, pollEvery, onLocked }: CoreOptions): Core {
   const today = (): IsoDate => localToday(clock())
   const now = (): string => clock().toISOString()
-  const settings = new SettingsStore(dataDir, clock().getFullYear())
+  const vault = new Vault(dataDir, desktop)
+  let settings!: SettingsStore
   const open = new Map<string, Database>()
   const banks = new Banks({ desktop, today, now, fetch, pollEvery })
 
-  function db(): Database {
+  /** Runs each time the key becomes readable. */
+  function begin(): void {
+    settings = new SettingsStore(dataDir, clock().getFullYear(), vault.key)
+    for (const name of ['live', 'sandbox', 'demo']) {
+      // Opening that file tries again and shows the reason.
+      try { encryptInPlace(join(dataDir, `${name}.db`), vault.key) } catch { /* the readable file is still there */ }
+    }
+  }
+  function closeFiles(): void {
+    for (const database of open.values()) database.close()
+    open.clear()
+  }
+  if (vault.state === 'open') begin()
+
+  function fileName(): 'demo' | 'live' | 'sandbox' {
     const { profile } = settings
     const plaid = banks.status()
     // Made-up banks get a file of their own, so they never mix with real accounts and their logins never meet the wrong keys.
-    const name = profile === 'live' && plaid.configured && plaid.environment === 'sandbox' ? 'sandbox' : profile
+    return profile === 'live' && plaid.configured && plaid.environment === 'sandbox' ? 'sandbox' : profile
+  }
+  function db(): Database {
+    const { profile } = settings
+    const name = fileName()
     let database = open.get(name)
     if (!database) {
       const path = join(dataDir, `${name}.db`)
-      database = new Database(path)
+      database = new Database(path, vault.key)
       // A demo made by an older version of the generator is made again from scratch.
       if (profile === 'demo' && database.getMeta('demo_through') !== null && database.getMeta('demo_version') !== DEMO_VERSION) {
         database.close()
         for (const suffix of ['', '-wal', '-shm']) rmSync(path + suffix, { force: true })
-        database = new Database(path)
+        database = new Database(path, vault.key)
       }
       open.set(name, database)
       if (profile === 'demo') openDemo(database)
@@ -71,7 +102,7 @@ export function createCore({ dataDir, desktop, clock = () => new Date(), fetch, 
     database.run('INSERT INTO plans (id, position, body) VALUES (?, 0, ?)', plan.id, JSON.stringify(plan))
   }
 
-  const status = (): AppStatus => ({ profile: settings.profile, plaid: banks.status() })
+  const status = (): AppStatus => ({ version: desktop.version, profile: settings.profile, plaid: banks.status() })
 
   function manualAccount(id: string): void {
     const account = db().get<{ connectionId: string | null }>('SELECT connection_id AS connectionId FROM accounts WHERE id = ?', id)
@@ -101,7 +132,89 @@ export function createCore({ dataDir, desktop, clock = () => new Date(), fetch, 
     return changed
   }
 
-  return {
+  async function lock(): Promise<void> {
+    if (!vault.hasPassword || vault.state !== 'open') return
+    await banks.settle()
+    closeFiles()
+    vault.lock()
+    onLocked?.()
+  }
+  const ownData = (): void => {
+    if (settings.profile === 'demo') throw new Error('Backups are for your own data. Switch from the demo first.')
+  }
+
+  const always: Pick<ApiHandlers, 'getSecurity' | 'unlock' | 'startOver'> = {
+    getSecurity: () => ({ state: vault.state, hasPassword: vault.hasPassword }),
+    async unlock(password) {
+      if (vault.state !== 'locked') return
+      await vault.unlock(password)
+      begin()
+    },
+    startOver() {
+      if (vault.state === 'open') throw new Error('Your data opens fine, so there is nothing to start over from.')
+      const aside = join(dataDir, `set-aside-${now().replace(/[:.]/g, '-')}`)
+      mkdirSync(aside)
+      for (const file of readdirSync(dataDir)) if (OWN_FILE.test(file)) renameSync(join(dataDir, file), join(aside, file))
+      vault.load()
+      begin()
+    }
+  }
+
+  const handlers: Omit<ApiHandlers, keyof typeof always> = {
+    lock,
+    setPassword: ({ current, next }) => vault.setPassword(current, next),
+    async createBackup({ password }) {
+      ownData()
+      checkPassword(password)
+      const path = join(dataDir, `${fileName()}.db`)
+      const contents = await makeBackup(db(), path, vault.key, settings.person, password, desktop)
+      const saved = await desktop.saveFile(`${APP_NAME} backup ${today()}.${BACKUP_EXTENSION}`, contents)
+      return saved === null ? { type: 'cancelled' } : { type: 'saved', path: saved }
+    },
+    async restoreBackup({ password }) {
+      ownData()
+      const file = await desktop.pickBackup()
+      if (file === null) return { type: 'cancelled' }
+      const path = join(dataDir, `${fileName()}.db`), incoming = `${path}.restoring`
+      const { person } = await readBackup(Buffer.from(file), incoming, vault.key, password, desktop)
+      await banks.settle()
+      closeFiles()
+      const previous = `${path}.before-restore`
+      if (existsSync(path)) renameSync(path, previous)
+      try {
+        renameSync(incoming, path)
+      } catch (error) {
+        if (existsSync(previous)) renameSync(previous, path)
+        throw error
+      }
+      settings.restorePerson(person)
+      return { type: 'restored' }
+    },
+    async deleteEverything({ anyway }) {
+      await banks.settle()
+      const { profile } = settings
+      settings.setProfile('live')
+      const current = fileName()
+      const left: string[] = []
+      try {
+        for (const { id, institution } of db().all<{ id: string; institution: string }>('SELECT id, institution FROM connections')) {
+          try { await banks.remove(db(), id) } catch { left.push(institution) }
+        }
+        // The keys in use belong to the other kind of bank, so Plaid cannot be asked about these.
+        const other = current === 'live' ? 'sandbox' : 'live'
+        if (existsSync(join(dataDir, `${other}.db`))) {
+          const database = new Database(join(dataDir, `${other}.db`), vault.key)
+          try { left.push(...database.all<{ institution: string }>('SELECT institution FROM connections WHERE access_token IS NOT NULL').map((c) => c.institution)) } finally { database.close() }
+        }
+      } finally { settings.setProfile(profile) }
+      if (left.length && !anyway) return { type: 'still connected', banks: left }
+      closeFiles()
+      for (const file of readdirSync(dataDir)) if (OWN_FILE.test(file) || file.startsWith('set-aside-')) rmSync(join(dataDir, file), { recursive: true, force: true })
+      vault.load()
+      begin()
+      return { type: 'deleted' }
+    },
+
     getStatus: status,
     setProfile(profile) {
       settings.setProfile(profile)
@@ -182,7 +295,7 @@ export function createCore({ dataDir, desktop, clock = () => new Date(), fetch, 
     deleteTransaction: (id) => deleteTransaction(db(), id, today()),
     splitTransaction: ({ id, parts }) => splitTransaction(db(), id, parts, today()),
     async exportTransactions(filter) {
-      const path = await desktop.saveTextFile(`${APP_NAME} transactions ${today()}.csv`, transactionsCsv(db(), filter))
+      const path = await desktop.saveFile(`${APP_NAME} transactions ${today()}.csv`, transactionsCsv(db(), filter))
       return path === null ? { type: 'cancelled' } : { type: 'saved', path }
     },
 
@@ -273,6 +386,8 @@ export function createCore({ dataDir, desktop, clock = () => new Date(), fetch, 
 
     getPortfolio: () => getPortfolio(db(), today()),
     listDebts: () => listDebts(db()),
+    getDebtTerms: () => JSON.parse(db().getMeta('debt_terms') ?? '{}') as DebtTerms,
+    saveDebtTerms: (terms) => db().setMeta('debt_terms', JSON.stringify(debtTerms.parse(terms))),
     getCashFlow: ({ from, to }) => getCashFlow(db(), from, to),
     getTaxFacts: ({ year }) => getTaxFacts(db(), year),
 
@@ -283,12 +398,19 @@ export function createCore({ dataDir, desktop, clock = () => new Date(), fetch, 
       db().run('INSERT INTO plans (id, position, body) VALUES (?, (SELECT COALESCE(MAX(position), -1) + 1 FROM plans), ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body', parsed.data.id, JSON.stringify(parsed.data))
     },
     deletePlan: (id) => { db().run('DELETE FROM plans WHERE id = ?', id) },
-    getPlanSeed: () => getPlanSeed(db(), settings.get(), today()),
+    getPlanSeed: () => getPlanSeed(db(), settings.get(), today())
+  }
+  const guarded = Object.fromEntries(Object.entries(handlers).map(([name, handler]) => [name, (...input: unknown[]) => {
+    if (vault.state !== 'open') throw new Error(`${APP_NAME} is locked.`)
+    return (handler as (...args: unknown[]) => unknown)(...input)
+  }])) as typeof handlers
 
+  return {
+    ...always, ...guarded,
+    lockIfIdle() { if (!banks.busy) void lock() },
     close() {
       banks.cancel()
-      for (const database of open.values()) database.close()
-      open.clear()
+      closeFiles()
     }
   }
 }

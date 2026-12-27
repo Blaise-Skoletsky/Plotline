@@ -285,7 +285,8 @@ describe('connecting and removing a bank', () => {
 
   it('never stores a login it cannot encrypt', async () => {
     const plaid = new FakePlaid()
-    const { core } = start({ fetch: plaid.fetch, encryption: false })
+    const { core, system } = start({ fetch: plaid.fetch })
+    system.encryption = false
     await expect(core.connectSandboxBank()).rejects.toThrow('encrypt')
     expect(plaid.count('/item/public_token/exchange')).toBe(0)
   })

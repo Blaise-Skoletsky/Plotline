@@ -1,18 +1,18 @@
 import './Debts.css'
-import { useDeferredValue, useMemo, useState } from 'react'
-import type { Cents, Debt } from '@shared/types'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import type { Cents, Debt, DebtTerms } from '@shared/types'
 import { Button, Empty, ErrorNote, Field, Legend, LineChart, Meter, NumberInput, Page, Panel, Segmented, Stat, Switch } from '@ui'
-import { useApi } from '../data'
+import { useApi, useChange } from '../data'
 import { addDays, addMonths, dollars, fullDate, money, monthName, percent, shortDate, today } from '../format'
 import { useNav } from '../nav'
 import { timeLabels } from './CashFlow.periods'
 import { planPayoff, type PlanDebt, type Strategy } from './Debts.payoff'
 
-/** Rates and minimums the bank did not send, typed in by the owner and kept on this computer. */
-type Typed = Record<string, { apr?: number; minimum?: Cents }>
-const storeKey = 'debts'
-function readTyped(): Typed {
-  try { const value: unknown = JSON.parse(localStorage.getItem(storeKey) ?? '{}'); return value && typeof value === 'object' ? (value as Typed) : {} } catch { return {} }
+const NO_TERMS: DebtTerms = {}
+/** Where typed rates were kept before 0.2, outside the encrypted data. */
+const OLD_KEY = 'debts'
+function readOld(): DebtTerms {
+  try { const value: unknown = JSON.parse(localStorage.getItem(OLD_KEY) ?? '{}'); return value && typeof value === 'object' ? (value as DebtTerms) : {} } catch { return {} }
 }
 const kindNames: Record<Debt['type'], string> = { 'credit card': 'Credit card', 'student loan': 'Student loan', mortgage: 'Mortgage', 'auto loan': 'Auto loan', other: 'Loan' }
 const strategies = [{ value: 'rate', label: 'Highest rate first' }, { value: 'balance', label: 'Smallest balance first' }] as const
@@ -26,7 +26,9 @@ export function Debts() {
   const query = useApi('listDebts')
   const [extra, setExtra] = useState<Cents>(20_000)
   const [strategy, setStrategy] = useState<Exclude<Strategy, 'minimums'>>('rate')
-  const [typed, setTyped] = useState(readTyped)
+  const terms = useApi('getDebtTerms'), saveTerms = useChange('saveDebtTerms')
+  const [edited, setEdited] = useState<DebtTerms | null>(null)
+  const typed = edited ?? terms.data ?? NO_TERMS
   const [included, setIncluded] = useState<Record<string, boolean>>({})
   const settledExtra = useDeferredValue(extra)
   const all = query.data
@@ -35,13 +37,21 @@ export function Debts() {
     const chosen = (all ?? []).filter((d) => d.owed > 0 && inPlan(d)).map((d): PlanDebt => ({ id: d.accountId, name: d.name, balance: d.owed, apr: d.apr ?? typed[d.accountId]?.apr ?? 0, minimum: d.minimumPayment ?? typed[d.accountId]?.minimum ?? 0 }))
     return { chosen, ours: planPayoff(chosen, settledExtra, strategy), other: planPayoff(chosen, settledExtra, strategy === 'rate' ? 'balance' : 'rate'), least: planPayoff(chosen, 0, 'minimums') }
   }, [all, typed, included, settledExtra, strategy])
-  if (!all) return <Page title="Debts"><ErrorNote error={query.error} /></Page>
+  const store = (next: DebtTerms, after?: () => void) => { setEdited(next); saveTerms.mutate([next], { onSuccess: after }) }
+  useEffect(() => {
+    if (!all || !terms.data) return
+    const old = readOld(), ids = all.map((d) => d.accountId).filter((id) => old[id])
+    if (!ids.length) return
+    const rest = Object.fromEntries(Object.entries(old).filter(([id]) => !ids.includes(id)))
+    store({ ...Object.fromEntries(ids.map((id) => [id, old[id]!])), ...terms.data }, () => Object.keys(rest).length ? localStorage.setItem(OLD_KEY, JSON.stringify(rest)) : localStorage.removeItem(OLD_KEY))
+  }, [all, terms.data])
+  if (!all || !terms.data) return <Page title="Debts"><ErrorNote error={query.error ?? terms.error} /></Page>
 
   const debts = all.filter((d) => d.owed > 0).sort((a, b) => b.owed - a.owed)
   if (!debts.length) return <Page title="Debts"><ErrorNote error={query.error} /><Panel><Empty title="Nothing owed" action={<Button onClick={() => go('accounts')}>Go to accounts</Button>}>Connect a card or a loan, or add one by hand, and its balance, rate and due date will show here.</Empty></Panel></Page>
 
   const { chosen, ours, other, least } = plan
-  const type = (id: string, patch: Typed[string]) => { const next = { ...typed, [id]: { ...typed[id], ...patch } }; setTyped(next); localStorage.setItem(storeKey, JSON.stringify(next)) }
+  const type = (id: string, patch: DebtTerms[string]) => store({ ...typed, [id]: { ...typed[id], ...patch } })
   const total = debts.reduce((t, d) => t + d.owed, 0)
   const cards = debts.filter((d) => d.type === 'credit card' && d.creditLimit), limit = cards.reduce((t, d) => t + (d.creditLimit ?? 0), 0), onCards = cards.reduce((t, d) => t + d.owed, 0)
   const yearly = chosen.reduce((t, d) => t + d.balance * d.apr, 0)

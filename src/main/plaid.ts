@@ -67,6 +67,7 @@ export class Banks {
   readonly #pollEvery: number
   readonly #syncing = new Map<string, Promise<ConnectionResult>>()
   readonly #reports = new Map<Database, Promise<SyncReport>>()
+  readonly #work = new Set<Promise<unknown>>()
   #link: AbortController | null = null
 
   constructor(options: BanksOptions) {
@@ -112,6 +113,20 @@ export class Banks {
     }
   }
 
+  /** True while anything here may still write to a database. */
+  get busy(): boolean { return this.#work.size > 0 }
+  /** Ends a waiting sign-in and lets everything else finish, so the files can be closed. */
+  async settle(): Promise<void> {
+    this.cancel()
+    while (this.busy) await Promise.allSettled(this.#work)
+  }
+  #track<T>(work: Promise<T>): Promise<T> {
+    this.#work.add(work)
+    const done = (): void => { this.#work.delete(work) }
+    work.then(done, done)
+    return work
+  }
+
   /** Stops waiting for the owner to finish in the browser. */
   cancel(): void {
     this.#link?.abort()
@@ -119,7 +134,10 @@ export class Banks {
   }
 
   /** With a connection id, the owner signs in again to that bank. Without one, they add a new bank. */
-  async connect(db: Database, connectionId?: string): Promise<Connected | { type: 'cancelled' }> {
+  connect(db: Database, connectionId?: string): Promise<Connected | { type: 'cancelled' }> {
+    return this.#track(this.#connect(db, connectionId))
+  }
+  async #connect(db: Database, connectionId?: string): Promise<Connected | { type: 'cancelled' }> {
     const client = this.#client()
     // Finds out now, not after the owner has typed their password, that the login cannot be stored.
     this.#options.desktop.encrypt('check')
@@ -137,7 +155,9 @@ export class Banks {
     }))
     if (!link.hosted_link_url) throw new Error('Plaid did not return a sign-in page. Try again.')
     if (attempt.signal.aborted) return { type: 'cancelled' }
-    await this.#options.desktop.openExternal(link.hosted_link_url)
+    const page = new URL(link.hosted_link_url)
+    if (page.protocol !== 'https:' || !/(^|\.)plaid\.com$/.test(page.hostname)) throw new Error('Plaid sent a sign-in page from an address that is not theirs, so it was not opened.')
+    await this.#options.desktop.openExternal(page.href)
 
     const items = await this.#waitForOwner(client, link.link_token, attempt.signal)
     if (this.#link === attempt) this.#link = null
@@ -178,7 +198,8 @@ export class Banks {
     return null
   }
 
-  async connectSandbox(db: Database): Promise<Connected> {
+  connectSandbox(db: Database): Promise<Connected> { return this.#track(this.#connectSandbox(db)) }
+  async #connectSandbox(db: Database): Promise<Connected> {
     const keys = this.#keys()
     if (keys.environment !== 'sandbox') throw new Error('Test banks only work with sandbox keys. Set PLAID_ENV to sandbox in the .env file.')
     const client = this.#client(keys)
@@ -208,7 +229,8 @@ export class Banks {
     return institution
   }
 
-  async remove(db: Database, id: string): Promise<void> {
+  remove(db: Database, id: string): Promise<void> { return this.#track(this.#remove(db, id)) }
+  async #remove(db: Database, id: string): Promise<void> {
     await this.#syncing.get(id)
     const stored = this.#stored(db, id)
     if (stored) {
@@ -237,7 +259,7 @@ export class Banks {
   sync(db: Database): Promise<SyncReport> {
     let report = this.#reports.get(db)
     if (!report) {
-      report = this.#syncAll(db).finally(() => this.#reports.delete(db))
+      report = this.#track(this.#syncAll(db)).finally(() => this.#reports.delete(db))
       this.#reports.set(db, report)
     }
     return report
@@ -278,7 +300,7 @@ export class Banks {
       return { ...counts, problems }
     } catch (error) {
       const code = error instanceof BankError ? error.code : ''
-      const internal = !(error instanceof Error) || 'errcode' in error || error instanceof TypeError
+      const internal = !(error instanceof Error) || (error as { name?: string }).name === 'SqliteError' || error instanceof TypeError
       const message = internal ? `${APP_NAME} could not read what this bank sent. Try again later.` : error.message
       db.run('UPDATE connections SET status = ?, error = ? WHERE id = ?', NEEDS_LOGIN.has(code) ? 'needs_login' : 'error', message, id)
       return { added: 0, modified: 0, removed: 0, problems: [message] }

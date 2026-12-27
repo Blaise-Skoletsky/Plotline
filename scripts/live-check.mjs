@@ -1,6 +1,6 @@
 /**
  * Proves the live path: connects a Plaid sandbox bank inside the built app, syncs twice, checks the data, then removes the bank.
- *   npx electron-vite build --outDir out-data && node scripts/live-check.mjs [--out=out-data]
+ *   npm run build && node scripts/live-check.mjs [--out=out]
  * Uses the keys in .env.sandbox and a data folder of its own. Prints counts only. Exits 1 if a check fails.
  */
 import { readFileSync } from 'node:fs'
@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { _electron } from 'playwright'
 import { sandboxFolder } from './sandbox-folder.mjs'
 
-const out = process.argv.find((a) => a.startsWith('--out='))?.slice(6) ?? 'out-data'
+const out = process.argv.find((a) => a.startsWith('--out='))?.slice(6) ?? 'out'
 const folder = sandboxFolder('live', out)
 const dataDir = folder.dir
 const app = await _electron.launch(folder.launch)

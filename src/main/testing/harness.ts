@@ -9,30 +9,40 @@ export interface Harness {
   core: Core
   dataDir: string
   saved: { name: string; contents: string }[]
+  /** The last backup saved. Restoring picks this one. */
+  backup: Uint8Array | null
+  /** Turns the system's encryption off, or pretends to be another computer. */
+  system: { encryption: boolean; account: number }
   opened: string[]
   setToday(date: string): void
   /** Closes the files and opens them again, as a restart would. */
   restart(): Core
 }
 
-export function start({ today = '2026-06-15', profile = 'live', fetch, encryption = true, keys = true }: {
-  today?: string; profile?: Profile; fetch?: typeof globalThis.fetch; encryption?: boolean; keys?: boolean
+export function start({ today = '2026-06-15', profile = 'live', fetch, keys = true }: {
+  today?: string; profile?: Profile; fetch?: typeof globalThis.fetch; keys?: boolean
 } = {}): Harness {
   const dataDir = mkdtempSync(join(tmpdir(), 'plotline-test-'))
   const envFile = join(dataDir, '.env')
   if (keys) writeFileSync(envFile, 'PLAID_CLIENT_ID=test-client\nPLAID_SECRET=test-secret-value\nPLAID_ENV=sandbox\n')
   let date = today
-  const harness = { dataDir, saved: [], opened: [], setToday: (next: string) => { date = next } } as unknown as Harness
+  const harness = { dataDir, saved: [], opened: [], backup: null, system: { encryption: true, account: 0x5a }, setToday: (next: string) => { date = next } } as unknown as Harness
   const open = (): Core => createCore({
     dataDir, fetch, pollEvery: 1, clock: () => new Date(`${date}T12:00:00`),
     desktop: {
       encrypt(text) {
-        if (!encryption) throw new Error('This computer cannot encrypt saved bank logins.')
-        return Buffer.from(text).map((byte) => byte ^ 0x5a)
+        if (!harness.system.encryption) throw new Error('This computer cannot encrypt saved bank logins.')
+        return Buffer.from(text).map((byte) => byte ^ harness.system.account)
       },
-      decrypt: (data) => Buffer.from(Buffer.from(data).map((byte) => byte ^ 0x5a)).toString(),
+      decrypt: (data) => Buffer.from(Buffer.from(data).map((byte) => byte ^ harness.system.account)).toString(),
+      version: '0.0.0',
       openExternal: async (url) => { harness.opened.push(url) },
-      saveTextFile: async (name, contents) => { harness.saved.push({ name, contents }); return join(dataDir, name) },
+      saveFile: async (name, contents) => {
+        if (typeof contents === 'string') harness.saved.push({ name, contents })
+        else harness.backup = contents
+        return join(dataDir, name)
+      },
+      pickBackup: async () => harness.backup,
       envFiles: [envFile]
     }
   })

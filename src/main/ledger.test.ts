@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { RuleDraft, Transaction } from '@shared/types'
 import { allocation, fitting } from '@shared/budget'
@@ -398,7 +396,7 @@ describe('settings', () => {
     expect(core.getSettings()).toMatchObject({ theme: 'dark' })
     expect((await core.getSettings()).birthYear).not.toBe(1990)
     expect(() => core.saveSettings({ stateTaxRate: 9 })).toThrow('out of range')
-    expect(JSON.parse(readFileSync(join(harness.dataDir, 'settings.json'), 'utf8'))).toMatchObject({ profile: 'demo' })
+    expect(harness.restart().getStatus()).toMatchObject({ profile: 'demo' })
   })
 })
 

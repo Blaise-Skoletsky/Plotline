@@ -1,6 +1,6 @@
-import { mkdirSync } from 'node:fs'
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readSync, renameSync, rmSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite'
+import Sqlite from 'better-sqlite3-multiple-ciphers'
 import { APP_NAME } from '@shared/brand'
 import { BUILTIN_CATEGORIES } from './categories'
 
@@ -179,14 +179,68 @@ const MIGRATIONS = [
   'ALTER TABLE activity ADD COLUMN is_split INTEGER NOT NULL DEFAULT 0'
 ]
 
+export const SCHEMA_VERSION = MIGRATIONS.length
+export type SqlValue = string | number | null | Uint8Array
+
+/** Encrypted from the first page on, the write-ahead log too. The wrong key cannot read a single row. */
+export function openRaw(path: string, key: Buffer): Sqlite.Database {
+  const raw = new Sqlite(path)
+  try {
+    raw.pragma(`key = 'raw:${key.toString('hex')}'`)
+    raw.pragma('user_version')
+    return raw
+  } catch (error) {
+    raw.close()
+    throw error
+  }
+}
+
+/** Files from before 0.2 were not encrypted, and say so in their first bytes. */
+export function isPlainDatabase(path: string): boolean {
+  if (!existsSync(path)) return false
+  const start = Buffer.alloc(16), file = openSync(path, 'r')
+  try { readSync(file, start, 0, 16, 0) } finally { closeSync(file) }
+  return start.toString('latin1').startsWith('SQLite format 3')
+}
+
+/** Encrypts a copy, proves it holds the same rows, and only then puts it in the place of the readable file. */
+export function encryptInPlace(path: string, key: Buffer): void {
+  if (!isPlainDatabase(path)) return
+  const copy = `${path}.encrypting`
+  const count = (raw: Sqlite.Database): string => JSON.stringify((raw.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all() as { name: string }[])
+    .map(({ name }) => [name, raw.prepare(`SELECT COUNT(*) FROM "${name}"`).pluck().get()]))
+  const drop = (): void => { for (const suffix of ['', '-wal', '-shm', '-journal']) rmSync(copy + suffix, { force: true }) }
+  drop()
+  const plain = new Sqlite(path)
+  let before: string
+  try {
+    plain.pragma('wal_checkpoint(TRUNCATE)')
+    plain.pragma('journal_mode = DELETE')
+    before = count(plain)
+  } finally { plain.close() }
+  try {
+    copyFileSync(path, copy)
+    const next = new Sqlite(copy)
+    try { next.pragma(`rekey = 'raw:${key.toString('hex')}'`) } finally { next.close() }
+    const check = openRaw(copy, key)
+    try {
+      if (check.pragma('integrity_check', { simple: true }) !== 'ok' || count(check) !== before) throw new Error(`${APP_NAME} could not encrypt your data, so it left the file as it was. Make some room on the disk and start the app again.`)
+    } finally { check.close() }
+    renameSync(copy, path)
+  } finally { drop() }
+}
+
 export class Database {
-  readonly #sqlite: DatabaseSync
-  readonly #statements = new Map<string, StatementSync>()
+  readonly #sqlite: Sqlite.Database
+  readonly #statements = new Map<string, Sqlite.Statement>()
   #depth = 0
 
-  constructor(path: string) {
-    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
-    this.#sqlite = new DatabaseSync(path)
+  constructor(path: string, key: Buffer) {
+    mkdirSync(dirname(path), { recursive: true })
+    encryptInPlace(path, key)
+    this.#sqlite = openRaw(path, key)
+    // Deleted rows are overwritten, and sorting never spills readable rows into a temporary file.
+    this.#sqlite.exec('PRAGMA secure_delete = ON; PRAGMA temp_store = MEMORY;')
     this.#sqlite.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;')
     this.#migrate()
   }
@@ -208,20 +262,20 @@ export class Database {
     })
   }
 
-  #prepare(sql: string): StatementSync {
+  #prepare(sql: string): Sqlite.Statement {
     let statement = this.#statements.get(sql)
     if (!statement) this.#statements.set(sql, statement = this.#sqlite.prepare(sql))
     return statement
   }
 
-  all<T>(sql: string, ...params: SQLInputValue[]): T[] {
+  all<T>(sql: string, ...params: SqlValue[]): T[] {
     return this.#prepare(sql).all(...params) as T[]
   }
-  get<T>(sql: string, ...params: SQLInputValue[]): T | undefined {
+  get<T>(sql: string, ...params: SqlValue[]): T | undefined {
     return this.#prepare(sql).get(...params) as T | undefined
   }
-  run(sql: string, ...params: SQLInputValue[]): number {
-    return Number(this.#prepare(sql).run(...params).changes)
+  run(sql: string, ...params: SqlValue[]): number {
+    return this.#prepare(sql).run(...params.map((p) => p instanceof Uint8Array ? Buffer.from(p) : p)).changes
   }
 
   /** All or nothing. A call inside another joins the outer one. */
@@ -247,6 +301,9 @@ export class Database {
   setMeta(key: string, value: string): void {
     this.run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, value)
   }
+
+  /** Moves everything into the main file, so copying that one file copies it all. */
+  flush(): void { this.#sqlite.pragma('wal_checkpoint(TRUNCATE)') }
 
   close(): void {
     this.#statements.clear()
