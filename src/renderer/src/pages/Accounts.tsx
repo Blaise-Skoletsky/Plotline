@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { Landmark, Plus, RefreshCw } from 'lucide-react'
+import { Landmark, Plus } from 'lucide-react'
 import type { Account, AccountKind, Connection } from '@shared/types'
 import { Button, Dialog, Empty, ErrorNote, Field, Legend, LineChart, Money, NumberInput, Page, Panel, Sparkline, Stat, Switch } from '@ui'
 import { useApi, useChange } from '../data'
+import { useRefreshState } from '../refresh'
 import { dollars, fullDate, money, moneyExact, percent, toIso } from '../format'
 import { useNav } from '../nav'
 import { ConnectBank } from './AccountsConnect'
-import { Connections, SyncSummary } from './AccountsConnections'
+import { Connections } from './AccountsConnections'
 import { overRange, useNetWorth } from './AccountsHistory'
 import { count } from './TransactionHelpers'
 import './Accounts.css'
@@ -146,7 +147,7 @@ function AccountsPage({ onOpen: setDialog }: { onOpen: (dialog: OpenDialog) => v
   const accounts = useApi('listAccounts')
   const connections = useApi('listConnections')
   const worth = useNetWorth('1Y')
-  const sync = useChange('sync')
+  const refresh = useRefreshState()
   const [openId, setOpenId] = useState<string | null>(null)
   const error = accounts.error ?? connections.error ?? worth.error
   if (!accounts.data || !connections.data || !worth.ready) return <Page title="Accounts"><ErrorNote error={error} /></Page>
@@ -166,12 +167,10 @@ function AccountsPage({ onOpen: setDialog }: { onOpen: (dialog: OpenDialog) => v
 
   return (
     <Page title="Accounts" actions={<>
-      {connections.data.length > 0 && <Button disabled={sync.isPending} onClick={() => sync.mutate([])}><RefreshCw size={16} />{sync.isPending ? 'Syncing' : 'Sync'}</Button>}
       <Button onClick={() => setDialog('add')}><Plus size={16} />Add by hand</Button>
       <Button look="primary" onClick={() => setDialog('connect')}><Landmark size={16} />Connect a bank</Button>
     </>}>
-      <ErrorNote error={error ?? sync.error} />
-      {sync.data && <SyncSummary report={sync.data} />}
+      <ErrorNote error={error ?? (connections.data.length ? refresh.error : null)} />
       <Panel>
         <div className="worth-figures">
           <Stat label="Net worth" value={money(total(shown))} />

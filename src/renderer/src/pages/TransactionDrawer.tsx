@@ -105,7 +105,7 @@ function SplitEditor({ id, total, initial, onCancel, onSaved }: { id: string; to
 }
 
 const reasons = {
-  user: 'You chose this category. A sync will not change it.',
+  user: 'You chose this category. A refresh will not change it.',
   rule: 'One of your rules set this category.',
   plaid: 'This category came from the bank data. Change it if it is wrong.'
 }

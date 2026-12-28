@@ -163,7 +163,7 @@ function Dividends({ activity }: { activity: InvestmentActivity[] }) {
 function Activity({ rows }: { rows: InvestmentActivity[] }) {
   const [count, setCount] = useState(8)
   const sorted = rows.toSorted((a, b) => b.date.localeCompare(a.date))
-  if (!sorted.length) return <Empty title="No activity yet">Buys, sells and dividends will be listed here after the next sync.</Empty>
+  if (!sorted.length) return <Empty title="No activity yet">Buys, sells and dividends will be listed here once your bank sends them.</Empty>
   return <>
     <ActivityTable rows={sorted.slice(0, count)} />
     {sorted.length > count && <div className="an-table-foot"><button type="button" className="an-text-btn" onClick={() => setCount(count + 20)}>Show more</button></div>}

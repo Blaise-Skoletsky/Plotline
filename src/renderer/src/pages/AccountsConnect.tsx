@@ -35,7 +35,7 @@ export function ConnectBank({ onClose, again }: { onClose: () => void; again?: C
   if (done) {
     return (
       <Dialog title={`${done.institution} is connected`} onClose={onClose}>
-        <p>Its accounts and transactions are in {APP_NAME} now. A bank can take a few minutes to send its full history, so sync again later if older months are missing.</p>
+        <p>Its accounts and transactions are in {APP_NAME} now. A bank can take a few minutes to send its full history, so older months may show up a little later.</p>
         <div className="dialog-foot"><Button look="primary" onClick={onClose}>See accounts</Button></div>
       </Dialog>
     )

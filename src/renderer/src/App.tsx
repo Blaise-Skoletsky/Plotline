@@ -2,6 +2,7 @@ import { Component, useCallback, useEffect, useState, type ComponentType, type R
 import { ArrowLeftRight, BadgePercent, CalendarClock, ChartNoAxesColumn, CreditCard, House, Landmark, ListFilter, PiggyBank, Receipt, Route as RouteIcon, Settings2, Target, TrendingUp, type LucideIcon } from 'lucide-react'
 import { NavContext, type PageId, type Route } from './nav'
 import { useApi } from './data'
+import { useAutoRefresh, useRefreshState } from './refresh'
 import { APP_NAME } from '@shared/brand'
 import { Button, Empty } from '@ui'
 import logo from './assets/logo-small.svg'
@@ -91,13 +92,15 @@ function Open() {
   }
   const View = pages[route.page].view
   const status = useApi('getStatus').data
+  useAutoRefresh(status?.profile)
+  const { refreshing } = useRefreshState()
   return (
     <NavContext value={{ route, go }}>
       <div className="app">
         <nav className="nav" aria-label="Pages">
           <div className="brand"><img src={logo} width={26} height={26} alt="" />{APP_NAME}</div>
           {groups.map((ids, i) => <div key={ids[0]}>{i > 0 && <div className="gap" />}{ids.map(link)}</div>)}
-          <div className="foot">{footer.map(link)}{status?.profile === 'demo' && <div className="small" style={{ padding: '10px 10px 0', color: 'var(--on-petrol-2)' }}>Showing demo data</div>}</div>
+          <div className="foot">{footer.map(link)}{refreshing && status?.profile === 'live' && <div className="small" role="status" style={{ padding: '10px 10px 0', color: 'var(--on-petrol-2)' }}>Checking your banks</div>}{status?.profile === 'demo' && <div className="small" style={{ padding: '10px 10px 0', color: 'var(--on-petrol-2)' }}>Showing demo data</div>}</div>
         </nav>
         <main className="page" key={route.page}><Boundary><View key={JSON.stringify(route)} /></Boundary></main>
       </div>

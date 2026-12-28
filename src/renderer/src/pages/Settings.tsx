@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Landmark, RefreshCw } from 'lucide-react'
+import { Landmark } from 'lucide-react'
 import type { Connection, FilingStatus, Profile, Settings as Saved } from '@shared/types'
 import { Button, ErrorNote, Field, NumberInput, Page, Panel, Segmented } from '@ui'
 import { APP_NAME } from '@shared/brand'
 import { useApi, useChange } from '../data'
+import { useRefreshState } from '../refresh'
 import { ConnectBank } from './AccountsConnect'
-import { Connections, SyncSummary } from './AccountsConnections'
+import { Connections } from './AccountsConnections'
 import { SecuritySections } from './SettingsSecurity'
 import './Settings.css'
 
@@ -53,7 +54,7 @@ export function Settings() {
   const connections = useApi('listConnections')
   const setProfile = useChange('setProfile')
   const save = useChange('saveSettings')
-  const sync = useChange('sync')
+  const refresh = useRefreshState()
   const [connecting, setConnecting] = useState<{ again?: Connection } | null>(null)
   const error = status.error ?? settings.error ?? connections.error
   if (!status.data || !settings.data || !connections.data) return <Page title="Settings"><ErrorNote error={error} /></Page>
@@ -74,12 +75,11 @@ export function Settings() {
           </div>
         </section>
         <section className="set">
-          <div><h2>Connected banks</h2><p>{profile === 'demo' ? 'These belong to the demo.' : `${APP_NAME} can read balances and transactions. It cannot move money.`}</p></div>
+          <div><h2>Connected banks</h2><p>{profile === 'demo' ? 'These belong to the demo.' : `${APP_NAME} can read balances and transactions. It cannot move money. It checks for new ones when you open it, and every 3 hours while it is open.`}</p></div>
           <div>
             {connections.data.length ? <Connections removable={profile === 'live'} onReconnect={(again) => setConnecting({ again })} /> : <p className="muted">No banks connected yet.</p>}
-            <div className="row"><Button onClick={() => setConnecting({})}><Landmark size={16} />Connect a bank</Button>{connections.data.length > 0 && <Button disabled={sync.isPending} onClick={() => sync.mutate([])}><RefreshCw size={16} />{sync.isPending ? 'Syncing' : 'Sync all'}</Button>}</div>
-            {sync.data && <SyncSummary report={sync.data} />}
-            <ErrorNote error={sync.error} />
+            <div className="row"><Button onClick={() => setConnecting({})}><Landmark size={16} />Connect a bank</Button></div>
+            <ErrorNote error={connections.data.length ? refresh.error : null} />
           </div>
         </section>
         <section className="set">

@@ -179,7 +179,7 @@ function HomePage({ onConnect }: { onConnect: () => void }) {
                 </button>
               )
             })}
-            {!latest.data.rows.length && <p className="muted" style={{ padding: '4px 20px 18px' }}>Nothing yet. Transactions show up here after the first sync.</p>}
+            {!latest.data.rows.length && <p className="muted" style={{ padding: '4px 20px 18px' }}>Nothing yet. Transactions show up here after you connect a bank.</p>}
           </div>
         </Panel>
         <section className="home-open">

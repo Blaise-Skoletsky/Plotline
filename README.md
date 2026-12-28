@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-It opens on demo data. Settings switches to your own data, and Accounts connects a bank.
+It opens on demo data. Settings switches to your own data, and Accounts connects a bank. It checks your banks when it opens and every 3 hours while it is open. Plaid itself only has newer transactions a few times a day.
 
 `npm run package` makes a Windows installer in `release/` and moves older ones to `release/archive/`.
 
@@ -43,6 +43,7 @@ node scripts/shots.mjs        screenshots of every page, in .shots
 node scripts/drive-daily.mjs --out=out
 node scripts/check-analysis.mjs --out=out
 node scripts/drive-plan.mjs   home equity and simulated futures on the life plan
+node scripts/drive-refresh.mjs    refreshes by itself on opening and every 3 hours
 node scripts/drive-security.mjs   password, lock and delete, and that nothing readable is on disk
 node scripts/live-check.mjs --out=out   a sandbox bank, checked in detail
 node scripts/drive-live.mjs   connects a sandbox bank through the screen

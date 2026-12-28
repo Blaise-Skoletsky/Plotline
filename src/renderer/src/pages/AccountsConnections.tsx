@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Connection, SyncReport } from '@shared/types'
+import type { Connection } from '@shared/types'
 import { Button, Dialog, ErrorNote } from '@ui'
 import { APP_NAME } from '@shared/brand'
 import { useApi, useChange } from '../data'
@@ -8,23 +8,13 @@ import { count } from './TransactionHelpers'
 import './Accounts.css'
 
 export function ago(iso: string | null): string {
-  if (!iso) return 'Not synced yet'
+  if (!iso) return 'Not updated yet'
   const minutes = Math.round((Date.now() - Date.parse(iso)) / 60_000)
-  if (minutes < 1) return 'Synced just now'
-  if (minutes < 60) return `Synced ${count(minutes, 'minute')} ago`
-  if (minutes < 60 * 24) return `Synced ${count(Math.round(minutes / 60), 'hour')} ago`
+  if (minutes < 1) return 'Updated just now'
+  if (minutes < 60) return `Updated ${count(minutes, 'minute')} ago`
+  if (minutes < 60 * 24) return `Updated ${count(Math.round(minutes / 60), 'hour')} ago`
   const day = toIso(new Date(iso))
-  return day === today() ? 'Synced today' : `Synced ${fullDate(day)}`
-}
-
-export function SyncSummary({ report }: { report: SyncReport }) {
-  const parts = [report.added && count(report.added, 'new transaction'), report.modified && `${report.modified} updated`, report.removed && `${report.removed} removed`].filter(Boolean)
-  return (
-    <>
-      <div className="notice good" role="status">{report.connections === 0 ? 'There are no banks to sync.' : `Checked ${count(report.connections, 'bank')}. ${parts.length ? `${parts.join(', ')}.` : 'Nothing new.'}`}</div>
-      {report.errors.map((e) => <div className="notice bad" role="alert" key={e.institution + e.message}>{e.institution} did not sync. {e.message}</div>)}
-    </>
-  )
+  return day === today() ? 'Updated today' : `Updated ${fullDate(day)}`
 }
 
 /** Each bank with its state, and what to do when something is wrong. */
@@ -44,7 +34,7 @@ export function Connections({ onReconnect, removable }: { onReconnect: (connecti
           {c.status.type === 'needs_login' && <Button size="sm" onClick={() => onReconnect(c)}>Sign in again</Button>}
           {removable && <Button size="sm" look="danger" onClick={() => { remove.reset(); setRemoving(c) }}>Remove</Button>}
           {c.status.type === 'needs_login' && <div className="notice" style={{ flexBasis: '100%' }}>{c.institution} wants you to sign in again. New transactions wait until you do.</div>}
-          {c.status.type === 'error' && <div className="notice bad" style={{ flexBasis: '100%' }}>{c.status.message} Sync again in a few minutes. If it keeps failing, remove this bank and connect it again.</div>}
+          {c.status.type === 'error' && <div className="notice bad" style={{ flexBasis: '100%' }}>{c.status.message} {APP_NAME} will try again by itself. If it keeps failing, remove this bank and connect it again.</div>}
         </div>
       ))}
       {removing && (
