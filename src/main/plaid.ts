@@ -60,7 +60,7 @@ function toBankError(error: unknown): BankError {
   return new BankError('NETWORK', 'Could not reach Plaid. Check the internet connection and try again.')
 }
 
-interface StoredConnection { id: string; institution: string; accessToken: Uint8Array; cursor: string | null; createdAt: string }
+interface StoredConnection { id: string; institution: string; accessToken: Uint8Array; cursor: string | null; createdAt: string; lastSyncedAt: string | null }
 
 export class Banks {
   readonly #options: BanksOptions
@@ -310,7 +310,7 @@ export class Banks {
   async #fetchBatch(client: PlaidClient, accessToken: string, stored: StoredConnection): Promise<{ batch: BankBatch; problems: string[] }> {
     const { today } = this.#options
     const problems: string[] = []
-    const changes = await this.#fetchTransactions(client, accessToken, stored.cursor)
+    const changes = await this.#fetchTransactions(client, accessToken, stored.cursor, stored.lastSyncedAt === null)
     const { accounts } = await this.#ask(() => client.accounts.get({ access_token: accessToken }))
     const mapped = accounts.map((a) => toAccount(a, stored.institution))
 
@@ -355,8 +355,8 @@ export class Banks {
     }
   }
 
-  /** Everything since the cursor. A brand new bank sends its history in stages, so the first import waits until it goes quiet. */
-  async #fetchTransactions(client: PlaidClient, accessToken: string, start: string | null): Promise<Pick<BankBatch, 'transactions' | 'removed' | 'cursor'>> {
+  /** Everything since the cursor. A brand new bank sends its history in stages, so the first import waits until it goes quiet. One with only investments never gets a cursor, so a missing cursor does not mean it is new. */
+  async #fetchTransactions(client: PlaidClient, accessToken: string, start: string | null, firstTime: boolean): Promise<Pick<BankBatch, 'transactions' | 'removed' | 'cursor'>> {
     const deadline = Date.now() + READY_LIMIT_MS
     let cursor = start
     let restarts = 0
@@ -387,14 +387,14 @@ export class Banks {
       cursor = page.next_cursor || cursor
       if (page.has_more) continue
       quiet = page.transactions_update_status === 'HISTORICAL_UPDATE_COMPLETE' && page.added.length === 0 && latest.size > 0 ? quiet + 1 : 0
-      if (start !== null || quiet >= QUIET_ANSWERS || Date.now() + this.#pollEvery > deadline) break
+      if (!firstTime || quiet >= QUIET_ANSWERS || Date.now() + this.#pollEvery > deadline) break
       await sleep(this.#pollEvery)
     }
     return { transactions: [...latest.values()].map(toTransaction), removed: [...removed], cursor }
   }
 
   #stored(db: Database, id: string): StoredConnection | undefined {
-    return db.get<StoredConnection>('SELECT id, institution, access_token AS accessToken, cursor, created_at AS createdAt FROM connections WHERE id = ? AND access_token IS NOT NULL', id)
+    return db.get<StoredConnection>('SELECT id, institution, access_token AS accessToken, cursor, created_at AS createdAt, last_synced_at AS lastSyncedAt FROM connections WHERE id = ? AND access_token IS NOT NULL', id)
   }
   /** A random id for Plaid, which asks that it say nothing about the person. */
   #ownerId(db: Database): string {

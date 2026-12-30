@@ -12,6 +12,15 @@ async function connected(plaid = new FakePlaid()): Promise<Harness & { plaid: Fa
 }
 const nothing = { added: 0, modified: 0, removed: 0, errors: [] }
 
+it('does not wait again for history from a bank that only has investments', async () => {
+  const plaid = new FakePlaid()
+  plaid.pages.set('', [{ next_cursor: '', added: [purchase('first', 5, 'First')] }, { next_cursor: '', added: [] }])
+  const { core } = await connected(plaid)
+  const before = plaid.count('/transactions/sync')
+  expect(await core.sync()).toMatchObject(nothing)
+  expect(plaid.count('/transactions/sync') - before).toBe(1)
+})
+
 describe('signs and units', () => {
   it('turns Plaid dollars into our cents, with money out and money owed negative', async () => {
     const plaid = new FakePlaid()
