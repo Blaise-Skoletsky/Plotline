@@ -14,7 +14,8 @@ export function RuleSentence({ rule, categories, accounts }: { rule: Pick<Rule, 
   const conditions = rule.conditions.map((c) =>
     c.field === 'merchant' ? <>the name {c.op === 'equals' ? 'is' : 'contains'} <b>{c.value}</b></>
       : c.field === 'amount' ? <>the amount is {c.op === 'equals' ? 'exactly' : c.op} <b>{moneyExact(c.value)}</b></>
-        : <>the account is <b>{accounts.find((a) => a.id === c.value)?.name ?? 'a removed account'}</b></>)
+        : c.field === 'direction' ? <>it is <b>money {c.value}</b></>
+          : <>the account is <b>{accounts.find((a) => a.id === c.value)?.name ?? 'a removed account'}</b></>)
   const actions = rule.actions.map((a) =>
     a.type === 'category' ? <>set the category to <b>{categories.get(a.categoryId)?.name ?? 'a deleted category'}</b></>
       : a.type === 'rename' ? <>rename it to <b>{a.merchant}</b></>
@@ -23,19 +24,19 @@ export function RuleSentence({ rule, categories, accounts }: { rule: Pick<Rule, 
   return <>If {joined(conditions)}, {joined(actions)}.</>
 }
 
-type DraftCondition = { field: 'merchant'; op: 'contains' | 'equals'; value: string } | { field: 'amount'; op: 'over' | 'under' | 'equals'; value: number | null } | { field: 'account'; op: 'is'; value: string }
+type DraftCondition = { field: 'merchant'; op: 'contains' | 'equals'; value: string } | { field: 'amount'; op: 'over' | 'under' | 'equals'; value: number | null } | Extract<RuleCondition, { field: 'account' | 'direction' }>
 type DraftAction = { type: 'category'; categoryId: string | null } | Exclude<RuleAction, { type: 'category' }>
 type Keyed<T> = T & { key: number }
 
 const doneCondition = (c: DraftCondition): RuleCondition[] =>
-  c.field === 'amount' ? (c.value ? [{ field: 'amount', op: c.op, value: c.value }] : []) : c.value.trim() ? [{ ...c, value: c.value.trim() }] : []
+  c.field === 'direction' ? [c] : c.field === 'amount' ? (c.value ? [{ field: 'amount', op: c.op, value: c.value }] : []) : c.value.trim() ? [{ ...c, value: c.value.trim() }] : []
 const doneAction = (a: DraftAction): RuleAction[] =>
   a.type === 'category' ? (a.categoryId ? [{ type: 'category', categoryId: a.categoryId }] : [])
     : a.type === 'rename' ? (a.merchant.trim() ? [{ type: 'rename', merchant: a.merchant.trim() }] : [])
       : a.type === 'tag' ? (a.tag.trim() ? [{ type: 'tag', tag: a.tag.trim() }] : []) : [a]
 const strip = <T extends object>(item: Keyed<T>): T => { const { key: _, ...rest } = item; return rest as unknown as T }
 
-const blankCondition = (field: string, account: string): DraftCondition => field === 'amount' ? { field, op: 'over', value: null } : field === 'account' ? { field, op: 'is', value: account } : { field: 'merchant', op: 'contains', value: '' }
+const blankCondition = (field: string, account: string): DraftCondition => field === 'amount' ? { field, op: 'over', value: null } : field === 'account' ? { field, op: 'is', value: account } : field === 'direction' ? { field, op: 'is', value: 'in' } : { field: 'merchant', op: 'contains', value: '' }
 const blankAction = (type: string): DraftAction => type === 'rename' ? { type, merchant: '' } : type === 'tag' ? { type, tag: '' } : type === 'exclude' ? { type } : { type: 'category', categoryId: null }
 
 export function RuleEditor({ rule, onClose, onSaved }: { rule: Rule | null; onClose: () => void; onSaved: (changed: number) => void }) {
@@ -67,10 +68,11 @@ export function RuleEditor({ rule, onClose, onSaved }: { rule: Rule | null; onCl
           <h3>If all of these are true</h3>
           {conditions.map((c) => (
             <div className="rule-line" key={c.key}>
-              <select className="input" aria-label="What to check" value={c.field} onChange={(e) => putCondition(c.key, blankCondition(e.target.value, accounts[0]?.id ?? ''))}><option value="merchant">Name</option><option value="amount">Amount</option><option value="account">Account</option></select>
+              <select className="input" aria-label="What to check" value={c.field} onChange={(e) => putCondition(c.key, blankCondition(e.target.value, accounts[0]?.id ?? ''))}><option value="merchant">Name</option><option value="amount">Amount</option><option value="account">Account</option><option value="direction">Direction</option></select>
               {c.field === 'merchant' && <><select className="input" aria-label="How to compare" value={c.op} onChange={(e) => putCondition(c.key, { ...c, op: e.target.value === 'equals' ? 'equals' : 'contains' })}><option value="contains">contains</option><option value="equals">is exactly</option></select><input className="input" aria-label="Name to match" autoFocus={!rule} placeholder="Amazon" value={c.value} onChange={(e) => putCondition(c.key, { ...c, value: e.target.value })} /></>}
               {c.field === 'amount' && <><select className="input" aria-label="How to compare" value={c.op} onChange={(e) => putCondition(c.key, { ...c, op: e.target.value === 'under' ? 'under' : e.target.value === 'equals' ? 'equals' : 'over' })}><option value="over">is over</option><option value="under">is under</option><option value="equals">is exactly</option></select><NumberInput unit="cents" min={0} label="Amount to match" value={c.value} onChange={(value) => putCondition(c.key, { ...c, value })} /></>}
               {c.field === 'account' && <><span className="muted" style={{ paddingLeft: 11 }}>is</span><select className="input" aria-label="Account to match" value={c.value} onChange={(e) => putCondition(c.key, { ...c, value: e.target.value })}>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></>}
+              {c.field === 'direction' && <><span className="muted" style={{ paddingLeft: 11 }}>is</span><select className="input" aria-label="Direction to match" value={c.value} onChange={(e) => putCondition(c.key, { ...c, value: e.target.value === 'out' ? 'out' : 'in' })}><option value="in">Money in</option><option value="out">Money out</option></select></>}
               <Button icon look="quiet" aria-label="Remove this condition" disabled={conditions.length === 1} onClick={() => setConditions(conditions.filter((x) => x.key !== c.key))}><X size={15} /></Button>
             </div>
           ))}

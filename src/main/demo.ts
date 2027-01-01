@@ -321,6 +321,9 @@ export function generateDemo(span: DemoSpan): DemoData {
       }
       if (day === s.closes) s.owed = -posted.get(s.card)! - (waiting.get(s.card) ?? 0)
     }
+    // Plaid files these as transfers, so there is something to review.
+    if (day === 13 && month % 2 === 1) post('check', CHECKING, date, 12_500, 'Mobile deposit', 'TRANSFER_IN_DEPOSIT', 'MOBILE CHECK DEPOSIT')
+    if ((day === 20 && month === 9) || (day === 4 && month === 12)) post('app', CHECKING, date, between(roll('app'), 40, 180), 'Sam Rivera', 'TRANSFER_IN_ACCOUNT_TRANSFER', 'ZELLE FROM SAM RIVERA')
     if (day === 2) {
       const amount = afterRaise ? 40_000 : 30_000
       post('save-out', CHECKING, date, -amount, 'Transfer to savings', 'TRANSFER_OUT_SAVINGS', 'ONLINE TRANSFER TO SAV ...7731')
@@ -542,7 +545,7 @@ function addOwnerChoices(db: Database, today: IsoDate): void {
 }
 
 /** Raise this when the generator changes, so demos already on disk are made again. */
-export const DEMO_VERSION = '2'
+export const DEMO_VERSION = '3'
 export const DEMO_BIRTH_YEARS_AGO = 28
 export const DEMO_SALARY = 10_400_000
 

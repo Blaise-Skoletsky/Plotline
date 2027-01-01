@@ -74,7 +74,12 @@ export interface Transaction {
   splitParentId: string | null
   /** Added by hand, so it can be deleted. */
   manual: boolean
+  /** What Plaid called it, and what its category came from before any rule or edit. Null when it was added by hand. */
+  bank: { label: string | null; clue: 'plaid' | 'name' | 'none' } | null
 }
+
+/** How reports treat a transaction. `excluded` is one the owner left out, whatever its category. */
+export type Counted = 'income' | 'expense' | 'transfer' | 'excluded'
 
 export interface TransactionFilter {
   search?: string
@@ -86,6 +91,11 @@ export interface TransactionFilter {
   maxAbs?: Cents
   unreviewedOnly?: boolean
   recurringId?: string
+  /** Exact names, as shown. */
+  merchants?: string[]
+  /** Any of these. */
+  tags?: string[]
+  counted?: Counted
   sort?: 'date' | 'amount' | 'merchant'
   descending?: boolean
   limit?: number
@@ -112,6 +122,7 @@ export type RuleCondition =
   | { field: 'merchant'; op: 'contains' | 'equals'; value: string }
   | { field: 'amount'; op: 'over' | 'under' | 'equals'; value: Cents }
   | { field: 'account'; op: 'is'; value: string }
+  | { field: 'direction'; op: 'is'; value: 'in' | 'out' }
 
 export type RuleAction =
   | { type: 'category'; categoryId: string }
@@ -258,6 +269,47 @@ export interface CashFlow {
   byMerchant: { merchant: string; total: Cents; count: number }[]
 }
 
+export type ReportFilter = Pick<TransactionFilter, 'accountIds' | 'categoryIds' | 'merchants' | 'tags' | 'minAbs' | 'maxAbs'>
+export interface ReportSpan { from: IsoDate; to: IsoDate; name: string }
+export interface ReportInput {
+  by: 'category' | 'group' | 'merchant'
+  span: ReportSpan
+  before: ReportSpan
+  /** The bars. Together they cover `span` once. */
+  buckets: ReportSpan[]
+  filter: ReportFilter
+}
+export interface ReportRow {
+  /** A category id, a group name or a merchant name. */
+  id: string
+  name: string
+  emoji: string | null
+  /** The categories counted in it, for opening its transactions. */
+  categoryIds: string[]
+  /** Positive for spending on the spending side and for earnings on the income side. */
+  total: Cents
+  count: number
+  before: Cents
+  /** One per bucket. They add up to `total`. */
+  parts: Cents[]
+}
+export interface ReportSide {
+  total: Cents
+  before: Cents
+  /** Largest first. They add up to `total`. */
+  rows: ReportRow[]
+  /** Totals over the last 12 months without any filter, so colors can stay put. */
+  usual: Record<string, Cents>
+}
+export interface Report {
+  /** What was asked, so a screen still showing the last answer labels it correctly. */
+  asked: ReportInput
+  income: ReportSide
+  expense: ReportSide
+  /** Rows that fit the filter and dates but are not counted. */
+  leftOut: { transfers: number; excluded: number; hiddenAccounts: number }
+}
+
 /** What the accounts say about a tax year. The estimate itself is shared/tax.ts. */
 export interface TaxFacts {
   year: number
@@ -386,6 +438,14 @@ export interface Api {
   getDebtTerms(): DebtTerms
   saveDebtTerms(terms: DebtTerms): void
   getCashFlow(input: { from: IsoDate; to: IsoDate }): CashFlow
+  getReport(input: ReportInput): Report
+  /** The table of one side, with a column for each bar. */
+  exportReport(input: ReportInput & { side: 'income' | 'expense' }): { type: 'saved'; path: string } | { type: 'cancelled' }
+  saveChart(input: { png: Uint8Array }): { type: 'saved'; path: string } | { type: 'cancelled' }
+  /** Names and tags in use, in alphabetical order. */
+  listFilterChoices(): { merchants: string[]; tags: string[] }
+  /** Deposits filed as transfers with no matching transfer out of another account, so they may be income. */
+  listDeposits(input: { from: IsoDate; to: IsoDate }): Transaction[]
   getTaxFacts(input: { year: number }): TaxFacts
 
   listPlans(): Plan[]

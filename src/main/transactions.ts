@@ -1,24 +1,37 @@
 import { randomUUID } from 'node:crypto'
-import type { ApiInput, Transaction, TransactionFilter, TransactionPage, TransactionPatch } from '@shared/types'
+import type { AccountKind, ApiInput, Counted, IsoDate, Transaction, TransactionFilter, TransactionPage, TransactionPatch } from '@shared/types'
+import { bankCategory, bankLabel } from './categories'
 import { reclassify } from './classify'
 import type { Database, SqlValue } from './db'
 import { takeSnapshots } from './networth'
 import { refreshRecurring } from './recurring'
 
-interface Row extends Omit<Transaction, 'pending' | 'reviewed' | 'excluded' | 'tags' | 'manual'> { manual: number; pending: number; reviewed: number; excluded: number; tags: string }
+interface Row extends Omit<Transaction, 'pending' | 'reviewed' | 'excluded' | 'tags' | 'manual' | 'bank'> {
+  manual: number; pending: number; reviewed: number; excluded: number; tags: string
+  accountKind: AccountKind; bankMerchant: string; bankPrimary: string | null; bankDetailed: string | null
+}
 
 const COLUMNS = `t.id, t.account_id AS accountId, COALESCE(a.user_name, a.name) AS accountName, t.date, t.merchant, t.original_name AS originalName, t.amount,
   t.category_id AS categoryId, t.category_source AS categorySource, t.notes, t.pending, t.reviewed, t.excluded, t.recurring_id AS recurringId, t.tags, t.split_parent_id AS splitParentId,
-  t.bank_id IS NULL AND t.split_parent_id IS NULL AS manual`
-const FROM = 'FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN categories c ON c.id = t.category_id'
+  t.bank_id IS NULL AND t.split_parent_id IS NULL AS manual, a.kind AS accountKind, t.bank_merchant AS bankMerchant, t.bank_primary AS bankPrimary, t.bank_detailed AS bankDetailed`
+export const FROM = 'FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN categories c ON c.id = t.category_id'
 
-const toTransaction = (row: Row): Transaction =>
-  ({ ...row, manual: row.manual === 1, pending: row.pending === 1, reviewed: row.reviewed === 1, excluded: row.excluded === 1, tags: JSON.parse(row.tags) as string[] })
+function toTransaction({ accountKind, bankMerchant, bankPrimary: primary, bankDetailed: detailed, ...row }: Row): Transaction {
+  const { clue } = bankCategory({ merchant: bankMerchant, originalName: row.originalName, amount: row.amount, accountKind, primary, detailed })
+  return {
+    ...row, manual: row.manual === 1, pending: row.pending === 1, reviewed: row.reviewed === 1, excluded: row.excluded === 1, tags: JSON.parse(row.tags) as string[],
+    bank: row.manual === 1 ? null : { label: bankLabel(primary, detailed), clue }
+  }
+}
+
+const COUNTED: Record<Counted, string> = {
+  income: "t.excluded = 0 AND c.kind = 'income'", expense: "t.excluded = 0 AND c.kind = 'expense'", transfer: "t.excluded = 0 AND c.kind = 'transfer'", excluded: 't.excluded = 1'
+}
 
 /**
  * A split original is left out and its parts are listed in its place. Accounts the owner hid are left out unless asked for by id.
  */
-function where(filter: TransactionFilter): { sql: string; params: SqlValue[] } {
+export function where(filter: TransactionFilter): { sql: string; params: SqlValue[] } {
   const parts = ['t.is_split = 0']
   const params: SqlValue[] = []
   const add = (sql: string, ...values: SqlValue[]): void => { parts.push(sql); params.push(...values) }
@@ -33,6 +46,9 @@ function where(filter: TransactionFilter): { sql: string; params: SqlValue[] } {
   if (filter.maxAbs !== undefined) add('ABS(t.amount) <= ?', filter.maxAbs)
   if (filter.unreviewedOnly) add('t.reviewed = 0')
   if (filter.recurringId) add('t.recurring_id = ?', filter.recurringId)
+  if (filter.merchants) oneOf('t.merchant', filter.merchants)
+  if (filter.tags) add('EXISTS (SELECT 1 FROM json_each(t.tags) AS mine JOIN json_each(?) AS wanted ON wanted.value = mine.value)', JSON.stringify(filter.tags))
+  if (filter.counted) parts.push(COUNTED[filter.counted])
   const search = filter.search?.trim()
   if (search) {
     const like = `%${search.replace(/[\\%_]/g, '\\$&')}%`
@@ -53,11 +69,31 @@ export function listTransactions(db: Database, filter: TransactionFilter): Trans
   }[filter.sort ?? 'date']
   const rows = db.all<Row>(`SELECT ${COLUMNS} ${FROM} ${sql} ORDER BY ${order} LIMIT ? OFFSET ?`, ...params, filter.limit ?? -1, filter.offset ?? 0)
   // Transfers are not money in or out, unless the owner is looking at chosen categories.
-  const summed = filter.categoryIds ? 't.excluded = 0' : "(c.kind <> 'transfer' AND t.excluded = 0)"
+  const summed = filter.counted ? '1' : filter.categoryIds ? 't.excluded = 0' : "(c.kind <> 'transfer' AND t.excluded = 0)"
   const totals = db.get<{ total: number; sumIn: number; sumOut: number }>(`
     SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN t.amount > 0 AND ${summed} THEN t.amount END), 0) AS sumIn,
       COALESCE(SUM(CASE WHEN t.amount < 0 AND ${summed} THEN t.amount END), 0) AS sumOut ${FROM} ${sql}`, ...params)!
   return { rows: rows.map(toTransaction), ...totals }
+}
+
+/** A transfer that left another account of the owner's for the same amount within these days is the other half of the deposit. */
+const PAIR_DAYS = 5
+
+export function listDeposits(db: Database, from: IsoDate, to: IsoDate): Transaction[] {
+  const { sql, params } = where({ from, to, categoryIds: ['transfer'], counted: 'transfer' })
+  return db.all<Row>(`SELECT ${COLUMNS} ${FROM} ${sql} AND t.amount > 0 AND a.kind = 'cash' AND t.category_source = 'plaid'
+    AND NOT EXISTS (
+      SELECT 1 FROM transactions o JOIN categories k ON k.id = o.category_id
+      WHERE o.date BETWEEN date(t.date, '-${PAIR_DAYS} days') AND date(t.date, '+${PAIR_DAYS} days') AND o.amount = -t.amount AND o.account_id <> t.account_id AND o.is_split = 0 AND k.kind = 'transfer')
+    ORDER BY t.date DESC, t.id`, ...params).map(toTransaction)
+}
+
+export function listFilterChoices(db: Database): { merchants: string[]; tags: string[] } {
+  const names = (sql: string): string[] => db.all<{ name: string }>(sql).map((r) => r.name)
+  return {
+    merchants: names('SELECT DISTINCT merchant AS name FROM transactions WHERE is_split = 0 ORDER BY merchant COLLATE NOCASE, merchant'),
+    tags: names('SELECT DISTINCT j.value AS name FROM transactions t, json_each(t.tags) j WHERE t.is_split = 0 ORDER BY name COLLATE NOCASE, name')
+  }
 }
 
 export function transactionsById(db: Database, ids: string[]): Transaction[] {
@@ -163,10 +199,13 @@ export function splitTransaction(db: Database, id: string, parts: { amount: numb
 }
 
 /** A leading = + - @ or control character would run as a formula in a spreadsheet, so those cells get a quote mark first. */
-function csvText(value: string): string {
+export function csvText(value: string): string {
   const safe = /^\s*[=+\-@\t\r]/.test(value) ? `'${value}` : value
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe
 }
+
+/** The byte order mark makes Excel read accents and emoji correctly. */
+export const csvFile = (lines: string[]): string => `\uFEFF${lines.join('\r\n')}\r\n`
 
 export function transactionsCsv(db: Database, filter: TransactionFilter): string {
   const names = new Map(db.all<{ id: string; name: string }>('SELECT id, name FROM categories').map((c) => [c.id, c.name]))
@@ -175,6 +214,5 @@ export function transactionsCsv(db: Database, filter: TransactionFilter): string
     t.date, csvText(t.merchant), csvText(names.get(t.categoryId) ?? ''), csvText(t.accountName), (t.amount / 100).toFixed(2),
     csvText(t.originalName), csvText(t.notes), csvText(t.tags.join(', ')), t.pending ? 'Pending' : 'Posted'
   ].join(','))
-  // The byte order mark makes Excel read accents and emoji correctly.
-  return `\uFEFF${['Date,Merchant,Category,Account,Amount,Original text,Notes,Tags,Status', ...lines].join('\r\n')}\r\n`
+  return csvFile(['Date,Merchant,Category,Account,Amount,Original text,Notes,Tags,Status', ...lines])
 }

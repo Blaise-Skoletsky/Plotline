@@ -1,31 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { ChevronDown, Download, Plus, Search, X } from 'lucide-react'
-import type { Category, Transaction, TransactionFilter, TransactionPatch } from '@shared/types'
-import { Button, Empty, ErrorNote, Field, NumberInput, Page, Panel } from '@ui'
+import { ArrowLeft, Download, Plus, Search, X } from 'lucide-react'
+import type { Category, Transaction, TransactionPage, TransactionPatch } from '@shared/types'
+import { Button, Empty, ErrorNote, Field, Page, Panel } from '@ui'
 import { api, queryClient, useApi, useChange } from '../data'
-import { addDays, addMonths, monthEnd, monthStart, money, moneyExact, shortDate, fullDate, today } from '../format'
+import { addDays, addMonths, monthEnd, monthStart, moneyExact, shortDate, fullDate, today } from '../format'
 import { useNav } from '../nav'
 import { CategoryPicker, Popover, useCategories } from './CategoryPicker'
 import { AddTransaction, AlwaysOffer, TransactionDrawer } from './TransactionDrawer'
+import { CommonFilters, countedName, DatesFilter, fromParams, noFilters, toQuery, type Filters } from './TransactionFilters'
 import { TransactionList, type RowActions } from './TransactionList'
 import { count, useDebounced } from './TransactionHelpers'
 import './Transactions.css'
-
-interface Filters { search: string; from: string; to: string; accountIds: string[]; categoryIds: string[]; min: number | null; max: number | null; needsReview: boolean; recurringId: string }
-const noFilters: Filters = { search: '', from: '', to: '', accountIds: [], categoryIds: [], min: null, max: null, needsReview: false, recurringId: '' }
-
-const fromParams = (p: Record<string, string>): Filters => ({
-  ...noFilters, search: p['search'] ?? '', from: p['from'] ?? '', to: p['to'] ?? '', recurringId: p['recurringId'] ?? '',
-  accountIds: p['accountId'] ? [p['accountId']] : [], categoryIds: p['categoryId'] ? p['categoryId'].split(',') : [], needsReview: p['needsReview'] === '1'
-})
-
-const toQuery = (f: Filters): TransactionFilter => ({
-  ...(f.search.trim() ? { search: f.search.trim() } : {}), ...(f.from ? { from: f.from } : {}), ...(f.to ? { to: f.to } : {}),
-  ...(f.accountIds.length ? { accountIds: f.accountIds } : {}), ...(f.categoryIds.length ? { categoryIds: f.categoryIds } : {}),
-  ...(f.min ? { minAbs: f.min } : {}), ...(f.max ? { maxAbs: f.max } : {}),
-  ...(f.needsReview ? { unreviewedOnly: true } : {}), ...(f.recurringId ? { recurringId: f.recurringId } : {})
-})
 
 const datePresets = (): { name: string; from: string; to: string }[] => {
   const now = today(), month = monthStart(now), last = addMonths(month, -1)
@@ -47,41 +33,6 @@ function datesText({ from, to }: Filters) {
   if (from === to) return fullDate(from)
   return from.slice(0, 4) === to.slice(0, 4) ? `${shortDate(from)} to ${fullDate(to)}` : `${fullDate(from)} to ${fullDate(to)}`
 }
-const amountText = ({ min, max }: Filters) => min && max ? `${money(min)} to ${money(max)}` : min ? `Over ${money(min)}` : max ? `Under ${money(max)}` : 'Amount'
-
-function FilterButton({ text, on, onClear, width, children }: { text: string; on: boolean; onClear: () => void; width?: number; children: (close: () => void) => ReactNode }) {
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
-  const close = () => setAnchor(null)
-  return (
-    <>
-      <button type="button" className="btn tx-filter" aria-pressed={on} aria-haspopup="dialog" onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}>
-        <span className="truncate">{text}</span>
-        {on ? <X size={14} aria-hidden onClick={(e) => { e.stopPropagation(); close(); onClear() }} /> : <ChevronDown size={14} />}
-      </button>
-      {anchor && <Popover anchor={anchor} label={text} onClose={close} {...(width ? { width } : {})}>{children(close)}</Popover>}
-    </>
-  )
-}
-
-function CheckList({ options, chosen, onChange, placeholder }: { options: { id: string; name: string; group: string; emoji?: string }[]; chosen: string[]; onChange: (ids: string[]) => void; placeholder: string }) {
-  const [search, setSearch] = useState('')
-  const shown = options.filter((o) => `${o.name} ${o.group}`.toLowerCase().includes(search.trim().toLowerCase()))
-  return (
-    <>
-      <input className="input pop-search" placeholder={placeholder} aria-label={placeholder} value={search} onChange={(e) => setSearch(e.target.value)} />
-      <div className="pop-list">
-        {shown.map((o, i) => (
-          <div key={o.id}>
-            {o.group !== shown[i - 1]?.group && <div className="pop-group">{o.group}</div>}
-            <label className="pop-option"><input type="checkbox" checked={chosen.includes(o.id)} onChange={(e) => onChange(e.target.checked ? [...chosen, o.id] : chosen.filter((id) => id !== o.id))} />{o.emoji && <span className="emoji">{o.emoji}</span>}<span className="truncate">{o.name}</span></label>
-          </div>
-        ))}
-        {!shown.length && <div className="pop-none">Nothing matches "{search}".</div>}
-      </div>
-    </>
-  )
-}
-
 /** Tags replace the whole list, so adding one to many transactions saves once per distinct list. */
 async function addTag(rows: Transaction[], tag: string) {
   const byTags = new Map<string, Transaction[]>()
@@ -124,6 +75,14 @@ function BulkBar({ rows, onClear, onCategory, change, busy }: { rows: Transactio
   )
 }
 
+/** Opened from a report, the net comes first, because that is the number the report shows. */
+function sums({ sumIn, sumOut }: TransactionPage, counted: Filters['counted']): [cents: number, name: string][] {
+  const out = Math.abs(sumOut)
+  if (counted === 'expense') return [[out - sumIn, 'spent'], ...(sumIn ? [[out, 'charged'], [sumIn, 'refunded']] as [number, string][] : [])]
+  if (counted === 'income') return [[sumIn - out, 'earned'], ...(out ? [[sumIn, 'in'], [out, 'taken back']] as [number, string][] : [])]
+  return [[sumIn, 'in'], [out, 'out']]
+}
+
 export function Transactions() {
   const { route } = useNav()
   const [filters, setFilters] = useState(() => fromParams(route.params))
@@ -132,9 +91,8 @@ export function Transactions() {
   const query = toQuery({ ...filters, search: settledSearch })
   const page = useApi('listTransactions', query)
   const waiting = useApi('listTransactions', { unreviewedOnly: true, limit: 1 })
-  const accounts = useApi('listAccounts')
   const recurring = useApi('listRecurring')
-  const { list: categories, byId, error: categoryError } = useCategories()
+  const { byId, error: categoryError } = useCategories()
   const update = useChange('updateTransactions')
   const save = useChange('exportTransactions')
 
@@ -208,41 +166,26 @@ export function Transactions() {
   }, [])
 
   const series = recurring.data?.find((r) => r.id === filters.recurringId)
-  const accountName = accounts.data?.find((a) => a.id === filters.accountIds[0])?.name ?? 'Account'
-  const categoryName = byId.get(filters.categoryIds[0] ?? '')?.name ?? 'Category'
-  const error = page.error ?? categoryError ?? accounts.error ?? update.error ?? save.error
+  const error = page.error ?? categoryError ?? update.error ?? save.error
 
   return (
     <Page title="Transactions" actions={<>
+      {route.params['back'] === 'reports' && <Button look="quiet" onClick={() => history.back()}><ArrowLeft size={16} />Back to the report</Button>}
       <Button disabled={!rows.length || save.isPending} onClick={() => save.mutate([toQuery(filters)])}><Download size={16} />Export CSV</Button>
       <Button look="primary" onClick={() => setAdding(true)}><Plus size={16} />Add by hand</Button>
     </>}>
       <div className="tx-tools">
         <div className="row wrap" style={{ gap: 8 }}>
           <div className="tx-search"><Search size={16} /><input ref={searchRef} type="search" className="input" placeholder="Search names, notes and tags" aria-label="Search transactions" value={filters.search} onChange={(e) => set({ search: e.target.value })} /></div>
-          <FilterButton text={datesText(filters)} on={Boolean(filters.from || filters.to)} onClear={() => set({ from: '', to: '' })}>{(close) => (
-            <div>
-              <div className="pop-list">{datePresets().map((p) => <button type="button" className="pop-option" key={p.name} data-active={p.from === filters.from && p.to === filters.to} onClick={() => { set({ from: p.from, to: p.to }); close() }}>{p.name}</button>)}</div>
-              <div className="pop-body form-2" style={{ borderTop: '1px solid var(--line)' }}>
-                <Field label="From"><input type="date" className="input" value={filters.from} onChange={(e) => set({ from: e.target.value })} /></Field>
-                <Field label="To"><input type="date" className="input" value={filters.to} onChange={(e) => set({ to: e.target.value })} /></Field>
-              </div>
-            </div>
-          )}</FilterButton>
-          <FilterButton text={filters.categoryIds.length > 1 ? `${filters.categoryIds.length} categories` : filters.categoryIds.length ? categoryName : 'Category'} on={filters.categoryIds.length > 0} onClear={() => set({ categoryIds: [] })}>{() =>
-            <CheckList options={categories} chosen={filters.categoryIds} onChange={(categoryIds) => set({ categoryIds })} placeholder="Find a category" />}</FilterButton>
-          <FilterButton text={filters.accountIds.length > 1 ? `${filters.accountIds.length} accounts` : filters.accountIds.length ? accountName : 'Account'} on={filters.accountIds.length > 0} onClear={() => set({ accountIds: [] })}>{() =>
-            <CheckList options={(accounts.data ?? []).map((a) => ({ id: a.id, name: a.name, group: a.institution ?? 'Added by hand' })).sort((a, b) => a.group.localeCompare(b.group))} chosen={filters.accountIds} onChange={(accountIds) => set({ accountIds })} placeholder="Find an account" />}</FilterButton>
-          <FilterButton text={amountText(filters)} on={Boolean(filters.min || filters.max)} onClear={() => set({ min: null, max: null })} width={250}>{() =>
-            <div className="pop-body form-2">
-              <Field label="At least"><NumberInput unit="cents" min={0} value={filters.min} onChange={(min) => set({ min })} /></Field>
-              <Field label="At most"><NumberInput unit="cents" min={0} value={filters.max} onChange={(max) => set({ max })} /></Field>
-            </div>}</FilterButton>
+          <DatesFilter text={datesText(filters)} on={Boolean(filters.from || filters.to)} onClear={() => set({ from: '', to: '' })} from={filters.from} to={filters.to} onChange={set}
+            presets={datePresets().map((p) => ({ name: p.name, active: p.from === filters.from && p.to === filters.to, pick: () => set({ from: p.from, to: p.to }) }))} />
+          <CommonFilters filters={filters} set={set} />
           <button type="button" className="btn tx-filter" aria-pressed={filters.needsReview} onClick={() => set({ needsReview: !filters.needsReview })}><i className="tx-dot on" />Needs review{waiting.data && waiting.data.total > 0 && <span className="num">{waiting.data.total.toLocaleString('en-US')}</span>}</button>
+          {filters.counted && <button type="button" className="btn tx-filter" aria-pressed onClick={() => set({ counted: '' })}>{countedName(filters.counted)}<X size={14} aria-hidden /></button>}
           {filters.recurringId && <button type="button" className="btn tx-filter" aria-pressed onClick={() => set({ recurringId: '' })}>{series ? `Recurring: ${series.merchant}` : 'One recurring series'}<X size={14} aria-hidden /></button>}
         </div>
         <div className="tx-totals muted" aria-live="polite">
-          {page.data && <><span><b className="num">{page.data.total.toLocaleString('en-US')}</b> {page.data.total === 1 ? 'transaction' : 'transactions'}</span><span><b className="num">{moneyExact(page.data.sumIn)}</b> in</span><span><b className="num">{moneyExact(Math.abs(page.data.sumOut))}</b> out</span></>}
+          {page.data && <><span><b className="num">{page.data.total.toLocaleString('en-US')}</b> {page.data.total === 1 ? 'transaction' : 'transactions'}</span>{sums(page.data, filters.counted).map(([cents, name]) => <span key={name}><b className="num">{moneyExact(cents)}</b> {name}</span>)}</>}
           {filtered && <button type="button" className="link" onClick={() => set(noFilters)}>Clear filters</button>}
         </div>
       </div>

@@ -1,12 +1,12 @@
 :root {
   color-scheme: light;
   --canvas: #edf1f0; --surface: #ffffff; --raised: #ffffff; --sunken: #e3e9e8;
-  --ink: #12292b; --ink-2: #4b6163; --ink-3: #6c8082; --line: #d7dfde;
+  --ink: #12292b; --ink-2: #4b6163; --ink-3: #5c7072; --line: #d7dfde;
   --petrol: #0e3b3e; --petrol-2: #17504f; --on-petrol: #e9f2f0; --on-petrol-2: #a4c1bf;
   --action: #0b6b6a; --action-hover: #085553; --on-action: #ffffff; --wash: #dcebea;
   --marigold: #d98e04; --marigold-wash: #fcefd2; --marigold-ink: #7d5000;
   --gain: #17764a; --loss: #b3303c; --loss-wash: #fae3e4; --gain-wash: #dcf0e5;
-  --c1: #009089; --c2: #d98e04; --c3: #7b4fa3; --c4: #d1495b; --c5: #3e7cb1; --c6: #6f9a2b; --c-other: #93a3a4;
+  --c1: #009089; --c2: #c07c00; --c3: #7b4fa3; --c4: #d1495b; --c5: #3e7cb1; --c6: #6f9a2b; --c-other: #7c8d8e;
   --shadow: 0 12px 40px rgb(14 45 47 / .18);
   --r-s: 6px; --r-m: 10px; --r-l: 16px;
 }
@@ -107,7 +107,7 @@ dialog[open].drawer { animation: slide .18s ease-out; } @keyframes slide { from 
 .dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 6px; } .dialog-body { padding: 10px 20px 20px; display: grid; gap: 16px; } .dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
 
 /* Charts */
-.chart { position: relative; } .chart svg { display: block; width: 100%; overflow: visible; } .chart text { fill: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.chart { position: relative; } .chart svg { display: block; width: 100%; overflow: visible; } .chart text { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; } .chart .total { fill: var(--ink); font-weight: 600; }
 .chart .grid { stroke: var(--line); } .chart .zero { stroke: var(--ink-3); }
 .tip { position: absolute; z-index: 5; pointer-events: none; min-width: 140px; padding: 9px 11px; border-radius: var(--r-m); background: var(--raised); box-shadow: 0 4px 18px rgb(14 45 47 / .2); font-size: 13px; }
 .tip b { font-variant-numeric: tabular-nums; } .tip .t { color: var(--ink-3); font-size: 12.5px; margin-bottom: 3px; } .tip .l { display: flex; align-items: center; gap: 7px; } .tip .l span { color: var(--ink-2); }

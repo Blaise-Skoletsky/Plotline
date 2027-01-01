@@ -9,6 +9,7 @@ A local Electron app for tracking money and planning a whole life of it. Nothing
 - `src/shared/project.ts` and `tax.ts` are pure functions with no I/O.
 - `src/main` owns SQLite, Plaid and secrets. It implements `ApiHandlers`.
 - `vault.ts` holds the one key everything on disk is encrypted with. `db.ts` opens encrypted SQLite and encrypts older files in place. `backup.ts` makes and reads backups.
+- `transactions.ts` has the one filter (`where`) that Transactions, `reports.ts` and exports share. A report opens transactions with `counted`, so both always add up to the same total.
 - `src/renderer/src` is React. Pages read with `useApi('method', ...input)` and write with `useChange('method')`. Shared pieces come from `@ui`. Styles live in `theme.css` plus one css file per page when it needs one.
 
 ## Rules
@@ -22,4 +23,4 @@ A local Electron app for tracking money and planning a whole life of it. Nothing
 
 ## Checks
 
-`npm run typecheck`, `npm test`, `npm run build`, then `node scripts/shots.mjs [page ...]` to see the built app with demo data.
+`npm run typecheck`, `npm test`, `npm run build`, then `node scripts/shots.mjs [page ...]` to see the built app with demo data. `node scripts/drive-reports.mjs` clicks through Reports and checks every total against the transactions it opens.

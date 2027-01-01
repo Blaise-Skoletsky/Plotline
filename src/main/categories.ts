@@ -132,15 +132,28 @@ export interface BankFacts {
   detailed: string | null
 }
 
-export function bankCategory(facts: BankFacts): string {
+/** The category for a transaction nobody has edited, and whether Plaid's label, the name or neither settled it. */
+export function bankCategory(facts: BankFacts): { categoryId: string; clue: 'plaid' | 'name' | 'none' } {
   const { primary, detailed, amount, accountKind } = facts
   // A payment that shows up on the card or loan itself is the far side of one already counted where the money left.
   if ((accountKind === 'credit' || accountKind === 'loan') && (primary === 'LOAN_PAYMENTS' || (primary === 'TRANSFER_IN' && amount > 0))) {
-    return accountKind === 'credit' ? 'credit-card-payment' : 'transfer'
+    return { categoryId: accountKind === 'credit' ? 'credit-card-payment' : 'transfer', clue: 'plaid' }
   }
   const mapped = (detailed && BY_DETAILED[detailed]) || (primary && BY_PRIMARY[primary])
-  if (mapped && !UNSURE.test(detailed ?? '')) return mapped
+  if (mapped && !UNSURE.test(detailed ?? '')) return { categoryId: mapped, clue: 'plaid' }
   const text = `${facts.merchant} ${facts.originalName}`.toLowerCase()
   const keyword = BY_KEYWORD.find(([pattern]) => pattern.test(text))?.[1]
-  return keyword ?? mapped ?? (amount > 0 && accountKind === 'cash' ? 'other-income' : 'uncategorized')
+  if (keyword) return { categoryId: keyword, clue: 'name' }
+  if (mapped) return { categoryId: mapped, clue: 'plaid' }
+  return { categoryId: amount > 0 && accountKind === 'cash' ? 'other-income' : 'uncategorized', clue: 'none' }
+}
+
+const readable = (code: string): string => code.toLowerCase().replaceAll('_', ' ')
+
+/** Plaid's label in words: "Transfer in, deposit". */
+export function bankLabel(primary: string | null, detailed: string | null): string | null {
+  if (!primary) return null
+  const detail = detailed?.startsWith(`${primary}_`) ? detailed.slice(primary.length + 1) : null
+  const text = detail ? `${readable(primary)}, ${readable(detail)}` : readable(primary)
+  return text[0]!.toUpperCase() + text.slice(1)
 }

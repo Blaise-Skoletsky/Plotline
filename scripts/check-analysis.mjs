@@ -29,7 +29,8 @@ try {
   const facts = await page.locator('.an-facts dd').allInnerTexts()
   const spending = facts[1].split('\n')[0]
   await open('reports', 'Reports')
-  await page.getByLabel('Date range').selectOption('this')
+  await page.getByRole('button', { name: 'Last 6 months' }).click()
+  await page.getByRole('button', { name: 'This month' }).click()
   await page.waitForFunction((s) => document.querySelector('.stat.hero .value')?.textContent === s, spending).catch(() => {})
   check('reports and cash flow agree on spending this month', (await hero()) === spending, `${await hero()} and ${spending}`)
   await open('budget', 'Budget')

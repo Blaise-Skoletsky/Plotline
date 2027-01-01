@@ -5,6 +5,7 @@ import { APP_NAME } from '@shared/brand'
 
 export const BACKUP_EXTENSION = 'plotbackup'
 const BACKUP = { name: `${APP_NAME} backup`, extensions: [BACKUP_EXTENSION] }
+const FILTERS: Record<string, { name: string; extensions: string[] }> = { csv: { name: 'Spreadsheet', extensions: ['csv'] }, png: { name: 'Picture', extensions: ['png'] } }
 
 /** Everything the data layer needs from Electron. Tests pass their own. */
 export interface Desktop {
@@ -33,7 +34,7 @@ export function electronDesktop(dataDir: string): Desktop {
     version: app.getVersion(),
     openExternal: (url) => shell.openExternal(url),
     async saveFile(suggestedName, contents) {
-      const options = { defaultPath: join(app.getPath('documents'), suggestedName), filters: [suggestedName.endsWith('.csv') ? { name: 'Spreadsheet', extensions: ['csv'] } : BACKUP] }
+      const options = { defaultPath: join(app.getPath('documents'), suggestedName), filters: [FILTERS[suggestedName.split('.').at(-1) ?? ''] ?? BACKUP] }
       const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
       const { canceled, filePath } = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)
       if (canceled || !filePath) return null

@@ -1,7 +1,7 @@
 {
   "name": "trading-guidebook",
   "productName": "Plotline",
-  "version": "0.2.2",
+  "version": "0.3.1",
   "description": "A local desktop app for tracking money and planning a whole life of it.",
   "main": "./out/main/index.js",
   "author": "Blaise Skoletsky",

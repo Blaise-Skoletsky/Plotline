@@ -1,25 +1,25 @@
 import './CashFlow.parts.css'
 import type { ReactNode } from 'react'
 import { ArrowDown, ArrowUp } from 'lucide-react'
-import type { CashFlow, Cents } from '@shared/types'
+import type { CashFlow, Cents, ReportInput } from '@shared/types'
 import { money } from '../format'
 import type { Span } from './CashFlow.periods'
 
-export type By = 'category' | 'group' | 'merchant'
+export type By = ReportInput['by']
 export const byOptions = [{ value: 'category', label: 'Category' }, { value: 'group', label: 'Group' }, { value: 'merchant', label: 'Merchant' }] as const
 
 export interface FlowRow { id: string; name: string; emoji: string | null; total: Cents; count: number; link: Record<string, string> }
 
 /** Largest first. Merchants are only known for spending. */
 export function flowRows(flow: CashFlow, kind: 'expense' | 'income', by: By): FlowRow[] {
-  if (by === 'merchant') return flow.byMerchant.map((m) => ({ id: m.merchant, name: m.merchant, emoji: null, total: m.total, count: m.count, link: { search: m.merchant } }))
+  if (by === 'merchant') return flow.byMerchant.map((m) => ({ id: m.merchant, name: m.merchant, emoji: null, total: m.total, count: m.count, link: { merchant: JSON.stringify([m.merchant]), counted: kind } }))
   const rows = new Map<string, FlowRow>()
   for (const { category, total, count } of flow.byCategory) {
     if (category.kind !== kind) continue
     const id = by === 'group' ? category.group : category.id
     const row = rows.get(id)
-    if (!row) rows.set(id, { id, name: by === 'group' ? category.group : category.name, emoji: by === 'group' ? null : category.emoji, total, count, link: { categoryId: category.id } })
-    else { row.total += total; row.count += count; row.link = { categoryId: `${row.link['categoryId']},${category.id}` } }
+    if (!row) rows.set(id, { id, name: by === 'group' ? category.group : category.name, emoji: by === 'group' ? null : category.emoji, total, count, link: { categoryId: category.id, counted: kind } })
+    else { row.total += total; row.count += count; row.link = { ...row.link, categoryId: `${row.link['categoryId']},${category.id}` } }
   }
   return [...rows.values()].sort((a, b) => b.total - a.total)
 }

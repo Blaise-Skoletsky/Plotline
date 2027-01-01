@@ -37,6 +37,8 @@ function matches(condition: RuleCondition, facts: Facts): boolean {
     }
     case 'account':
       return facts.accountId === condition.value
+    case 'direction':
+      return facts.amount > 0 === (condition.value === 'in')
   }
 }
 
@@ -60,7 +62,7 @@ export function classify(facts: Facts, rules: Pick<Rule, 'conditions' | 'actions
   }
   return {
     merchant: facts.userMerchant ?? merchant ?? facts.bankMerchant,
-    categoryId: facts.userCategory ?? category ?? bankCategory({ ...facts, merchant: facts.bankMerchant }),
+    categoryId: facts.userCategory ?? category ?? bankCategory({ ...facts, merchant: facts.bankMerchant }).categoryId,
     categorySource: facts.userCategory ? 'user' : category ? 'rule' : 'plaid',
     excluded: facts.userExcluded ?? excluded,
     tags: facts.userTags ?? [...tags]

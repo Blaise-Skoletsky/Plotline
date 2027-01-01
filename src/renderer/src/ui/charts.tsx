@@ -80,19 +80,23 @@ export function LineChart({ labels, series, height = 240, band, tickEvery, forma
 
 export interface ColumnSeries { name: string; color: string; values: number[] }
 
-/** Columns by period. `stacked` piles series up (negatives go below zero); otherwise they sit side by side. */
-export function ColumnChart({ labels, series, height = 220, stacked, format = shortDollars, tipFormat = format, tipTitle = (i) => labels[i] ?? '', onPick, picked, ariaLabel }: {
-  labels: string[]; series: ColumnSeries[]; height?: number; stacked?: boolean; format?: (v: number) => string; tipFormat?: (v: number) => string
-  tipTitle?: (index: number) => string; onPick?: (index: number) => void; picked?: number | null; ariaLabel: string
+/** Room one written total needs. In narrower columns only the tallest is written, and the rest show on hover. */
+const totalRoom = 46
+
+/** Columns by period. `stacked` piles series up (negatives go below zero); otherwise they sit side by side. `totals` writes a number above each one. */
+export function ColumnChart({ labels, series, height = 220, stacked, totals: written, format = shortDollars, tipFormat = format, tipTitle = (i) => labels[i] ?? '', tipExtra, onPick, picked, ariaLabel }: {
+  labels: string[]; series: ColumnSeries[]; height?: number; stacked?: boolean; totals?: string[]; format?: (v: number) => string; tipFormat?: (v: number) => string
+  tipTitle?: (index: number) => string; tipExtra?: (index: number) => ReactNode; onPick?: (index: number) => void; picked?: number | null; ariaLabel: string
 }) {
   const [ref, width] = useWidth()
   const [hover, setHover] = useState<number | null>(null)
   const totals = labels.map((_, i) => series.reduce((t, s) => { const v = s.values[i] ?? 0; return stacked ? (v >= 0 ? [t[0] + v, t[1]] as const : [t[0], t[1] + v] as const) : [Math.max(t[0], v), Math.min(t[1], v)] as const }, [0, 0] as readonly [number, number]))
-  const g = { left: 54, right: Math.max(55, width - 6), top: 8, bottom: height - 24 }
+  const g = { left: 54, right: Math.max(55, width - 6), top: written ? 24 : 8, bottom: height - 24 }
   const y = scaleLinear().domain([Math.min(0, ...totals.map((t) => t[1])), Math.max(1, ...totals.map((t) => t[0]))]).nice(4).range([g.bottom, g.top])
   const slot = (g.right - g.left) / Math.max(1, labels.length)
   const per = stacked ? 1 : series.length
-  const bar = Math.max(2, Math.min(24, (slot * .72 - (per - 1) * 2) / per))
+  const bar = Math.max(2, Math.min(stacked ? 56 : 34, (slot * .72 - (per - 1) * 2) / per))
+  const tallest = totals.reduce((best, t, i) => t[0] > (totals[best]?.[0] ?? 0) ? i : best, 0)
   const step = Math.max(1, Math.ceil(labels.length / Math.max(2, Math.floor((g.right - g.left) / 48))))
   const shape = (bx: number, from: number, to: number, rounded: boolean) => {
     const a = y(from), b = y(to), r = rounded ? Math.min(4, bar / 2, Math.abs(a - b)) : 0, s = b < a ? 1 : -1
@@ -120,13 +124,14 @@ export function ColumnChart({ labels, series, height = 220, stacked, format = sh
                   const isLast = !series.slice(k + 1).some((n) => Math.sign(n.values[i] ?? 0) === Math.sign(v))
                   return <path key={s.name} d={shape(cx - bar / 2, from, from + v, isLast)} fill={s.color} stroke="var(--surface)" strokeWidth={from ? 1 : 0} />
                 })}
+                {written && (slot >= totalRoom || i === tallest) && totals[i]?.[0] ? <text className="total" x={cx} y={y(totals[i][0]) - 7} textAnchor="middle">{written[i]}</text> : null}
                 {i % step === 0 && <text x={cx} y={height - 6} textAnchor="middle">{l}</text>}
               </g>
             )
           })}
         </svg>
       )}
-      {hover !== null && <Tip x={g.left + slot * (hover + .5)} width={width} title={tipTitle(hover)} rows={series.map((s) => ({ name: s.name, color: s.color, value: tipFormat(s.values[hover] ?? 0) }))} />}
+      {hover !== null && <Tip x={g.left + slot * (hover + .5)} width={width} title={tipTitle(hover)} rows={series.map((s) => ({ name: s.name, color: s.color, value: tipFormat(s.values[hover] ?? 0) }))}>{tipExtra?.(hover)}</Tip>}
     </div>
   )
 }

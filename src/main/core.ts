@@ -17,8 +17,9 @@ import { getPortfolio } from './investments'
 import { getNetWorth, takeSnapshots, weeklyTrends } from './networth'
 import { Banks } from './plaid'
 import { addRecurring, listRecurring, refreshRecurring } from './recurring'
+import { getReport, reportCsv } from './reports'
 import { SettingsStore } from './settings'
-import { addTransaction, assertCategory, deleteTransaction, listTransactions, splitTransaction, transactionsById, transactionsCsv, updateTransactions } from './transactions'
+import { addTransaction, assertCategory, deleteTransaction, listDeposits, listFilterChoices, listTransactions, splitTransaction, transactionsById, transactionsCsv, updateTransactions } from './transactions'
 import { checkPassword, Vault } from './vault'
 
 export interface CoreOptions {
@@ -43,6 +44,7 @@ const TREND_WEEKS = 26
 const OWN_FILE = /^(data\.key|settings\.(enc|json)|(live|sandbox|demo)\.db)/
 const debtTerms = z.record(z.string(), z.object({ apr: z.number().min(0).max(10).optional(), minimum: z.number().int().min(0).optional() }))
 const DEMO_ONLY = 'Banks connect to your own data, not to the demo. Switch to your own data first.'
+const PNG_START = [0x89, 0x50, 0x4e, 0x47]
 const EMPTY_REPORT = { connections: 0, added: 0, modified: 0, removed: 0, errors: [] }
 
 export function createCore({ dataDir, desktop, clock = () => new Date(), fetch, pollEvery, onLocked }: CoreOptions): Core {
@@ -389,6 +391,18 @@ export function createCore({ dataDir, desktop, clock = () => new Date(), fetch, 
     getDebtTerms: () => JSON.parse(db().getMeta('debt_terms') ?? '{}') as DebtTerms,
     saveDebtTerms: (terms) => db().setMeta('debt_terms', JSON.stringify(debtTerms.parse(terms))),
     getCashFlow: ({ from, to }) => getCashFlow(db(), from, to),
+    getReport: (input) => getReport(db(), input, today()),
+    async exportReport({ side, ...input }) {
+      const path = await desktop.saveFile(`${APP_NAME} ${side === 'income' ? 'income' : 'spending'} ${input.span.from} to ${input.span.to}.csv`, reportCsv(getReport(db(), input, today()), side))
+      return path === null ? { type: 'cancelled' } : { type: 'saved', path }
+    },
+    async saveChart({ png }) {
+      if (!(png instanceof Uint8Array) || !PNG_START.every((byte, i) => png[i] === byte)) throw new Error('The chart could not be made into a picture.')
+      const path = await desktop.saveFile(`${APP_NAME} chart ${today()}.png`, png)
+      return path === null ? { type: 'cancelled' } : { type: 'saved', path }
+    },
+    listFilterChoices: () => listFilterChoices(db()),
+    listDeposits: ({ from, to }) => listDeposits(db(), from, to),
     getTaxFacts: ({ year }) => getTaxFacts(db(), year),
 
     listPlans: () => db().all<{ body: string }>('SELECT body FROM plans ORDER BY position, id').map(({ body }) => planSchema.parse(JSON.parse(body))),

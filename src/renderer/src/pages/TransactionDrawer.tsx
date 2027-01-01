@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Plus, Split, X } from 'lucide-react'
-import type { Cadence, Category, Rule, RuleAction, Transaction } from '@shared/types'
+import { APP_NAME } from '@shared/brand'
+import type { Cadence, Category, Rule, RuleAction, RuleCondition, Transaction } from '@shared/types'
 import { Button, Dialog, ErrorNote, Field, NumberInput, Switch } from '@ui'
 import { useApi, useChange } from '../data'
 import { fullDate, moneyExact, today } from '../format'
@@ -17,8 +18,10 @@ const isAbout = (rule: Rule, merchant: string) => {
     || (!rest.length && only?.field === 'merchant' && only.op === 'equals' && only.value.toLowerCase() === merchant.toLowerCase())
 }
 
-/** Offers to turn a change into a rule, then says what the rule did. A second rule for the same merchant updates the first. */
-export function AlwaysOffer({ merchant, action }: { merchant: string; action: Extract<RuleAction, { type: 'category' | 'rename' }> }) {
+const isMoneyIn: RuleCondition = { field: 'direction', op: 'is', value: 'in' }
+
+/** Offers to turn a change into a rule, then says what the rule did. A second rule for the same merchant updates the first. `moneyIn` keeps it to deposits. */
+export function AlwaysOffer({ merchant, action, moneyIn }: { merchant: string; action: Extract<RuleAction, { type: 'category' | 'rename' }>; moneyIn?: boolean }) {
   const { go } = useNav()
   const rules = useApi('listRules')
   const save = useChange('saveRule')
@@ -26,16 +29,18 @@ export function AlwaysOffer({ merchant, action }: { merchant: string; action: Ex
     return <div className="offer done" role="status"><Check size={16} /><span>Rule saved. It changed {count(save.data.changed, 'past transaction')}. <button type="button" className="link" onClick={() => go('rules')}>See your rules</button></span></div>
   }
   const make = () => {
-    const existing = rules.data?.find((r) => isAbout(r, merchant))
+    const about = rules.data?.find((r) => isAbout(r, merchant))
+    const conditions: RuleCondition[] = [...(about?.conditions ?? [{ field: 'merchant' as const, op: 'equals' as const, value: merchant }]), ...(moneyIn ? [isMoneyIn] : [])]
+    const existing = moneyIn ? rules.data?.find((r) => JSON.stringify(r.conditions) === JSON.stringify(conditions)) : about
     save.mutate([{
       ...(existing ? { id: existing.id } : {}),
-      conditions: existing?.conditions ?? [{ field: 'merchant', op: 'equals', value: merchant }],
+      conditions,
       actions: [...(existing?.actions.filter((a) => a.type !== action.type) ?? []), action]
     }])
   }
   return (
     <>
-      <div className="offer"><button type="button" className="link" disabled={save.isPending || !rules.data} onClick={make}>Always do this for {merchant}</button></div>
+      <div className="offer"><button type="button" className="link" disabled={save.isPending || !rules.data} onClick={make}>Always do this for {moneyIn && 'deposits from '}{merchant}</button></div>
       <ErrorNote error={save.error} />
     </>
   )
@@ -104,11 +109,13 @@ function SplitEditor({ id, total, initial, onCancel, onSaved }: { id: string; to
   )
 }
 
-const reasons = {
-  user: 'You chose this category. A refresh will not change it.',
-  rule: 'One of your rules set this category.',
-  plaid: 'This category came from the bank data. Change it if it is wrong.'
+const clues = {
+  plaid: 'Plaid\'s label decided it. Change it if it is wrong.',
+  name: `Plaid was not sure, so ${APP_NAME} guessed from the name. Change it if it is wrong.`,
+  none: `Neither Plaid nor the name gave a clue, so ${APP_NAME} used its default. Change it if you know better.`
 }
+const reason = (t: Transaction) =>
+  t.categorySource === 'user' ? 'You chose this category. A refresh will not change it.' : t.categorySource === 'rule' ? 'One of your rules set this category.' : clues[t.bank?.clue ?? 'none']
 
 export function TransactionDrawer({ transaction, onClose }: { transaction: Transaction; onClose: () => void }) {
   const { go } = useNav()
@@ -172,10 +179,11 @@ export function TransactionDrawer({ transaction, onClose }: { transaction: Trans
 
       <dl className="tx-facts">
         <dt>From the bank</dt><dd>{t.originalName}</dd>
-        <dt>Why this category</dt><dd>{reasons[t.categorySource]}</dd>
+        {t.bank && <><dt>Plaid said</dt><dd>{t.bank.label ?? 'Nothing about the category'}</dd></>}
+        <dt>Why this category</dt><dd>{reason(t)}</dd>
       </dl>
       <div className="row wrap" style={{ gap: '6px 18px' }}>
-        <button type="button" className="link" onClick={() => { onClose(); go('transactions', { search: t.merchant }) }}>All from {t.merchant}</button>
+        <button type="button" className="link" onClick={() => { onClose(); go('transactions', { merchant: JSON.stringify([t.merchant]) }) }}>All from {t.merchant}</button>
         {t.recurringId && <button type="button" className="link" onClick={() => { onClose(); go('transactions', { recurringId: t.recurringId ?? '' }) }}>All charges in this series</button>}
         {t.manual && !deleting && <button type="button" className="link" onClick={() => setDeleting(true)}>Delete</button>}
       </div>
