@@ -243,6 +243,9 @@ export interface Debt {
   ytdInterest: Cents | null
 }
 
+/** A loan known only from its payments. */
+export interface UnseenLoan { type: Exclude<Debt['type'], 'credit card'>; merchant: string; date: IsoDate; paid: Cents }
+
 export interface NetWorthPoint {
   date: IsoDate
   assets: Cents
@@ -350,8 +353,8 @@ export type DebtTerms = Record<string, { apr?: number; minimum?: Cents }>
 export interface AppStatus {
   version: string
   profile: Profile
-  /** `keysFile` is the full path of the file the keys belong in. */
-  plaid: { keysFile: string } & ({ configured: false } | { configured: true; environment: 'sandbox' | 'production' })
+  /** `environment` is null until there are keys. `readableFile` is a plain text copy of them left by a version before 0.4. */
+  plaid: { environment: 'sandbox' | 'production' | null; readableFile: string | null }
 }
 
 export interface SyncReport {
@@ -384,9 +387,15 @@ export interface Api {
   getSettings(): Settings
   saveSettings(patch: Partial<Settings>): Settings
 
+  /** Tests the keys with Plaid, finds out which environment they are for, and stores them encrypted. */
+  savePlaidKeys(input: { clientId: string; secret: string }): AppStatus
+  deleteReadableKeys(): void
+  /** Of the connections Plaid's Trial plan allows, as counted on this computer. Null for made-up banks. */
+  getConnectionsUsed(): { used: number; limit: number } | null
+
   listConnections(): Connection[]
-  /** Opens Plaid's own page in the browser and resolves once the owner finishes there. Pass a connection id to sign in to that bank again. */
-  connectBank(connectionId?: string): { type: 'connected'; institution: string } | { type: 'cancelled' }
+  /** Opens Plaid's own page in the browser and resolves once the owner finishes there. Pass a connection id to sign in to that bank again. A bank that is already here comes back as `duplicate` and is not added. */
+  connectBank(connectionId?: string): { type: 'connected' | 'duplicate'; institution: string } | { type: 'cancelled' }
   /** Ends a waiting connectBank, which then resolves as cancelled. Does nothing when none is waiting. */
   cancelConnect(): void
   /** Sandbox only: adds a fake bank without the browser step. */
@@ -435,6 +444,9 @@ export interface Api {
 
   getPortfolio(): Portfolio
   listDebts(): Debt[]
+  listUnseenLoans(): UnseenLoan[]
+  /** Stops pointing this kind of loan out. */
+  ignoreUnseenLoan(type: UnseenLoan['type']): void
   getDebtTerms(): DebtTerms
   saveDebtTerms(terms: DebtTerms): void
   getCashFlow(input: { from: IsoDate; to: IsoDate }): CashFlow

@@ -2,17 +2,18 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { PlaidClient, PlaidError, type Plaid } from 'plaid'
 import { APP_NAME } from '@shared/brand'
-import type { AppStatus, IsoDate, SyncReport } from '@shared/types'
+import type { IsoDate, SyncReport } from '@shared/types'
 import { applyBankBatch, type BankBatch } from './bank'
 import { addDays } from './dates'
 import type { Database } from './db'
 import type { Desktop } from './desktop'
-import { readPlaidKeys, type PlaidKeys } from './plaid-keys'
+import type { PlaidKeys } from './plaid-keys'
 import { toAccount, toInvestments, toLiabilities, toTransaction } from './plaid-map'
 import { refreshRecurring } from './recurring'
 
 export interface BanksOptions {
   desktop: Desktop
+  keys: () => PlaidKeys | null
   today: () => IsoDate
   now: () => string
   /** Tests answer Plaid's requests here. */
@@ -21,6 +22,10 @@ export interface BanksOptions {
   pollEvery?: number
 }
 type Connected = { type: 'connected'; institution: string }
+type NotConnected = { type: 'cancelled' } | { type: 'duplicate'; institution: string }
+
+/** How many banks Plaid's free Trial plan allows, counting ones that were removed since. */
+const TRIAL_LIMIT = 10
 
 const HISTORY_DAYS = 730
 // Plaid keeps an unsent sign-in page open for 30 minutes, so wait that long.
@@ -40,8 +45,10 @@ const NEEDS_LOGIN = new Set(['ITEM_LOGIN_REQUIRED', 'PENDING_EXPIRATION', 'PENDI
 const ALREADY_GONE = new Set(['ITEM_NOT_FOUND', 'INVALID_ACCESS_TOKEN', 'USER_PERMISSION_REVOKED'])
 /** This bank or these accounts simply do not have the product. */
 const NOT_OFFERED = new Set(['PRODUCTS_NOT_SUPPORTED', 'PRODUCT_NOT_ENABLED', 'NO_INVESTMENT_ACCOUNTS', 'NO_INVESTMENT_AUTH_ACCOUNTS', 'NO_LIABILITY_ACCOUNTS', 'NO_ACCOUNTS', 'ADDITIONAL_CONSENT_REQUIRED', 'ACCESS_NOT_GRANTED', 'INVALID_PRODUCT', 'UNAUTHORIZED_ROUTE_ACCESS'])
+const WRONG_KEYS = new Set(['INVALID_API_KEYS', 'INVALID_FIELD'])
+const USED = 'plaid_connections_used'
 const MESSAGES: Record<string, string> = {
-  INVALID_API_KEYS: 'Plaid did not accept the keys in the .env file. Check that they match the environment set there.',
+  INVALID_API_KEYS: 'Plaid did not accept your keys. Enter them again in Settings.',
   INSTITUTION_DOWN: 'This bank is not answering right now. Try again later.',
   INSTITUTION_NOT_RESPONDING: 'This bank is not answering right now. Try again later.',
   INSTITUTION_NOT_AVAILABLE: 'This bank is not available right now. Try again later.',
@@ -75,16 +82,35 @@ export class Banks {
     this.#pollEvery = options.pollEvery ?? 3000
   }
 
-  status(): AppStatus['plaid'] {
-    const keys = readPlaidKeys(this.#options.desktop.envFiles)
-    const keysFile = this.#options.desktop.envFiles[0] ?? '.env'
-    return keys ? { configured: true, environment: keys.environment, keysFile } : { configured: false, keysFile }
+  /** Asks Plaid for the name of one bank, which costs nothing and uses no connection. A secret only works in its own environment, so that is how to tell which one it is for. */
+  async identify(clientId: string, secret: string): Promise<PlaidKeys> {
+    for (const environment of ['production', 'sandbox'] as const) {
+      const keys: PlaidKeys = { clientId, secret, environment }
+      try {
+        await this.#ask(() => this.#client(keys).institutions.get({ count: 1, offset: 0, country_codes: ['US'] }))
+        return keys
+      } catch (error) {
+        if (!WRONG_KEYS.has((error as BankError).code)) throw error
+      }
+    }
+    throw new Error('Plaid did not accept these keys. Copy the client ID and the secret again, and check that both come from the same Plaid account.')
+  }
+
+  /** Connections these keys have used here. A bank removed since still counts, because Plaid never gives one back. */
+  used(db: Database): { used: number; limit: number } | null {
+    const keys = this.#options.keys()
+    if (keys?.environment !== 'production') return null
+    const known = db.getMeta(USED) ?? String(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM connections')!.n)
+    return { used: Number(known), limit: TRIAL_LIMIT }
+  }
+  #countOne(db: Database): void {
+    const count = this.used(db)
+    if (count) db.setMeta(USED, String(count.used + 1))
   }
 
   #keys(): PlaidKeys {
-    const { envFiles } = this.#options.desktop
-    const keys = readPlaidKeys(envFiles)
-    if (!keys) throw new Error(`Plaid keys are missing. Add PLAID_CLIENT_ID, PLAID_SECRET and PLAID_ENV to ${envFiles[0] ?? 'the .env file'}, then try again.`)
+    const keys = this.#options.keys()
+    if (!keys) throw new Error('Add your Plaid keys in Settings first.')
     return keys
   }
   #client(keys = this.#keys()): PlaidClient {
@@ -134,10 +160,10 @@ export class Banks {
   }
 
   /** With a connection id, the owner signs in again to that bank. Without one, they add a new bank. */
-  connect(db: Database, connectionId?: string): Promise<Connected | { type: 'cancelled' }> {
+  connect(db: Database, connectionId?: string): Promise<Connected | NotConnected> {
     return this.#track(this.#connect(db, connectionId))
   }
-  async #connect(db: Database, connectionId?: string): Promise<Connected | { type: 'cancelled' }> {
+  async #connect(db: Database, connectionId?: string): Promise<Connected | NotConnected> {
     const client = this.#client()
     // Finds out now, not after the owner has typed their password, that the login cannot be stored.
     this.#options.desktop.encrypt('check')
@@ -167,8 +193,19 @@ export class Banks {
       return { type: 'connected', institution: repairing.institution }
     }
     const institutions: string[] = []
-    for (const item of items) institutions.push(await this.#addItem(db, client, item.public_token, item.institution?.name ?? null))
-    return { type: 'connected', institution: institutions.join(', ') }
+    let duplicate = ''
+    for (const item of items) {
+      // Plaid only counts a connection once its login is asked for, so a bank that is already here is let go before that.
+      if (this.#isHere(db, item)) duplicate = item.institution?.name ?? 'This bank'
+      else institutions.push(await this.#addItem(db, client, item.public_token, item.institution?.name ?? null))
+    }
+    return institutions.length ? { type: 'connected', institution: institutions.join(', ') } : { type: 'duplicate', institution: duplicate }
+  }
+
+  /** True when the same bank already shares one of these accounts. Another person's login at the same bank has other accounts. */
+  #isHere(db: Database, { institution, accounts }: Plaid.LinkSessionItemAddResult): boolean {
+    const known = db.all<{ name: string; mask: string | null }>('SELECT a.name, a.mask FROM accounts a JOIN connections c ON c.id = a.connection_id WHERE c.institution = ?', institution?.name ?? '')
+    return accounts.some((a) => known.some((k) => a.mask ? k.mask === a.mask : k.name === a.name))
   }
 
   async #waitForOwner(client: PlaidClient, linkToken: string, signal: AbortSignal): Promise<Plaid.LinkSessionItemAddResult[] | null> {
@@ -201,7 +238,7 @@ export class Banks {
   connectSandbox(db: Database): Promise<Connected> { return this.#track(this.#connectSandbox(db)) }
   async #connectSandbox(db: Database): Promise<Connected> {
     const keys = this.#keys()
-    if (keys.environment !== 'sandbox') throw new Error('Test banks only work with sandbox keys. Set PLAID_ENV to sandbox in the .env file.')
+    if (keys.environment !== 'sandbox') throw new Error('Test banks only work with sandbox keys. Enter those in Settings first.')
     const client = this.#client(keys)
     this.#options.desktop.encrypt('check')
     // This test user has two years of transactions, investments and every kind of debt in one connection.
@@ -214,6 +251,7 @@ export class Banks {
 
   async #addItem(db: Database, client: PlaidClient, publicToken: string, name: string | null): Promise<string> {
     const { access_token: accessToken, item_id: itemId } = await this.#ask(() => client.item.exchangePublicToken({ public_token: publicToken }))
+    this.#countOne(db)
     const id = randomUUID()
     let institution: string
     try {
@@ -247,6 +285,8 @@ export class Banks {
         }
       }
     }
+    const count = this.used(db)
+    if (count) db.setMeta(USED, String(count.used))
     db.transaction(() => {
       db.run('DELETE FROM recurring_choices WHERE EXISTS (SELECT 1 FROM accounts a WHERE a.connection_id = ? AND instr(recurring_choices.id, a.id) > 0)', id)
       db.run('DELETE FROM connections WHERE id = ?', id)

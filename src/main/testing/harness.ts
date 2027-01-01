@@ -23,8 +23,7 @@ export function start({ today = '2026-06-15', profile = 'live', fetch, keys = tr
   today?: string; profile?: Profile; fetch?: typeof globalThis.fetch; keys?: boolean
 } = {}): Harness {
   const dataDir = mkdtempSync(join(tmpdir(), 'plotline-test-'))
-  const envFile = join(dataDir, '.env')
-  if (keys) writeFileSync(envFile, 'PLAID_CLIENT_ID=test-client\nPLAID_SECRET=test-secret-value\nPLAID_ENV=sandbox\n')
+  if (keys) writeFileSync(join(dataDir, '.env'), 'PLAID_CLIENT_ID=test-client\nPLAID_SECRET=test-secret-value\nPLAID_ENV=sandbox\n')
   let date = today
   const harness = { dataDir, saved: [], opened: [], backup: null, system: { encryption: true, account: 0x5a }, setToday: (next: string) => { date = next } } as unknown as Harness
   const open = (): Core => createCore({
@@ -42,8 +41,7 @@ export function start({ today = '2026-06-15', profile = 'live', fetch, keys = tr
         else harness.backup = contents
         return join(dataDir, name)
       },
-      pickBackup: async () => harness.backup,
-      envFiles: [envFile]
+      pickBackup: async () => harness.backup
     }
   })
   harness.core = open()
@@ -69,15 +67,19 @@ export class FakePlaid {
   readonly failures = new Map<string, string[]>()
   /** A bank whose login stopped working, by access token. */
   loggedOut = new Set<string>()
+  /** The secret that works, by environment. */
+  secrets: Record<string, string> = { sandbox: 'test-secret-value', production: 'real-secret-value' }
   items = 0
 
   fail(path: string, ...codes: string[]): void { this.failures.set(path, codes) }
   count(path: string): number { return this.requests.filter((r) => r.path === path).length }
 
   readonly fetch: typeof globalThis.fetch = async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : String(input)).pathname
+    const { pathname: path, hostname } = new URL(input instanceof Request ? input.url : String(input))
+    const sent = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)).get('plaid-secret')
     const body = JSON.parse(String(init?.body ?? '{}')) as Json
     this.requests.push({ path, body })
+    if (path === '/institutions/get' && this.secrets[hostname.split('.')[0]!] !== (sent ?? body['secret'])) return Response.json({ error_type: 'INVALID_INPUT', error_code: 'INVALID_API_KEYS', error_message: 'developer text', display_message: null, request_id: 'r' }, { status: 400 })
     const answer = this.#answer(path, body)
     const code = this.failures.get(path)?.shift() ?? (this.loggedOut.has(String(body['access_token'])) ? 'ITEM_LOGIN_REQUIRED' : answer['error'])
     if (code === 'OFFLINE') throw new TypeError('fetch failed')
@@ -91,6 +93,7 @@ export class FakePlaid {
       case '/link/token/get': return { link_token: 'link', created_at: null, expiration: null, metadata: {}, link_sessions: this.linkSessions }
       case '/sandbox/public_token/create': return { public_token: 'public' }
       case '/item/public_token/exchange': return { access_token: `access-${++this.items}`, item_id: `item-${this.items}` }
+      case '/institutions/get': return { institutions: [], total: 0 }
       case '/item/get': return { item: { institution_name: 'First Platypus Bank' }, status: null }
       case '/item/remove': return {}
       case '/accounts/get': return { accounts: this.accounts, item: {} }

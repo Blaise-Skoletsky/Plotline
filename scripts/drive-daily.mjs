@@ -226,7 +226,7 @@ try {
         if (method === 'connectBank') return new Promise((resolve) => { finish = () => resolve({ ok: true, value: { type: 'cancelled' } }) })
         if (method === 'cancelConnect') { finish(); return { ok: true, value: undefined } }
         const result = await real(event, method, input)
-        return method === 'getStatus' || method === 'setProfile' ? { ok: true, value: { ...result.value, plaid: { configured: true, environment: 'sandbox' } } } : result
+        return method === 'getStatus' || method === 'setProfile' ? { ok: true, value: { ...result.value, plaid: { environment: 'sandbox', readableFile: null } } } : result
       })
     })
     await call('setProfile', 'demo')

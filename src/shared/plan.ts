@@ -77,7 +77,6 @@ export type PlanEvent = z.infer<typeof planEventSchema>
 export type PlanEventType = PlanEvent['type']
 
 const startDebtSchema = z.object({ id, name: z.string(), balance: money, rate, monthlyPayment: money })
-export type StartDebt = z.infer<typeof startDebtSchema>
 
 export const startSchema = z.object({
   cash: money,

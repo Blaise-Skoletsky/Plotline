@@ -26,7 +26,7 @@
 .tx:focus-visible .tx-row[data-active='true'], .tx.keys .tx-row[data-active='true'] { box-shadow: inset 3px 0 0 var(--action); background: var(--sunken); }
 .tx-row input { width: 15px; height: 15px; margin: 0; accent-color: var(--action); opacity: 0; cursor: pointer; }
 .tx-row:hover input, .tx-row input:checked, .tx-row input:focus-visible, .tx.picking .tx-row input, .tx-row[data-active='true'] input { opacity: 1; }
-.tx-dot { width: 7px; height: 7px; border-radius: 50%; } .tx-dot.on { background: var(--marigold); }
+.tx-dot { width: 7px; height: 7px; border-radius: 50%; } .tx-dot.on { background: var(--c2); }
 .tx-name { display: flex; align-items: center; gap: 8px; min-width: 0; } .tx-name .name { font-weight: 550; }
 .tx-name svg { color: var(--ink-3); flex: none; } .tx-row.out { color: var(--ink-3); }
 .tx-cat { display: flex; align-items: center; gap: 8px; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--r-s); background: none; cursor: pointer; text-align: left; color: var(--ink-2); }

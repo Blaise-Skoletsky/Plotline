@@ -27,7 +27,7 @@ export function SecuritySections({ profile }: { profile: Profile }) {
         </div>
       </section>
       <section className="set">
-        <div><h2>Backup</h2><p>One encrypted file with your accounts, history, budgets, plan and bank connections. Keep it somewhere other than this computer.</p></div>
+        <div><h2>Backup</h2><p>One encrypted file with your accounts, history, budgets, plan and bank connections. Plaid keys are not in it. Keep it somewhere other than this computer.</p></div>
         <div>
           <div className="row wrap"><Button disabled={!own} onClick={() => show('backup')}>Save a backup</Button><Button disabled={!own} onClick={() => show('restore')}>Restore a backup</Button></div>
           {!own && <p className="muted">Switch to My data to use backups.</p>}
@@ -42,7 +42,7 @@ export function SecuritySections({ profile }: { profile: Profile }) {
         </div>
       </section>
       <section className="set">
-        <div><h2>Delete everything</h2><p>Disconnects your banks and erases all data on this computer. Backups you saved elsewhere stay.</p></div>
+        <div><h2>Delete everything</h2><p>Disconnects your banks and erases all data on this computer, Plaid keys included. Backups you saved elsewhere stay.</p></div>
         <div><div className="row"><Button look="danger" onClick={() => show('delete')}>Delete everything</Button></div></div>
       </section>
       {done && <p className="notice" role="status">{done}</p>}
@@ -115,7 +115,7 @@ function DeleteDialog({ onClose }: { onClose: (message?: string) => void }) {
   return (
     <Dialog title="Delete everything" onClose={() => onClose()}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); if (typed === 'DELETE' && !remove.isPending) run(left !== null) }}>
-        <p>This erases your accounts, transactions, budgets, goals and life plan. It cannot be undone.</p>
+        <p>This erases your accounts, transactions, budgets, goals, life plan and Plaid keys. It cannot be undone, and Plaid does not give back the connections you used.</p>
         {left && <p className="notice bad" role="alert">Plaid did not disconnect {left.join(', ')}. You can close this and try again later, or delete anyway and end those connections at my.plaid.com.</p>}
         <Field label="Type DELETE to confirm"><input className="input" autoFocus autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} /></Field>
         <ErrorNote error={remove.error} />

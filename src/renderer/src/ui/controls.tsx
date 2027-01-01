@@ -80,7 +80,7 @@ export function NumberInput({ value, onChange, unit = 'plain', min, max, label, 
 
 export function Meter({ value, max, label }: { value: number; max: number; label: string }) {
   const share = max > 0 ? value / max : value > 0 ? 2 : 0
-  return <div className={`meter ${share > 1 ? 'over' : share > 0.85 ? 'warn' : ''}`} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={value}><i style={{ width: `${Math.min(100, Math.max(0, share * 100))}%` }} /></div>
+  return <div className={`meter ${share > 1 ? 'over' : share > 0.85 && share < 1 ? 'warn' : ''}`} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={value}><i style={{ width: `${Math.min(100, Math.max(0, share * 100))}%` }} /></div>
 }
 
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {

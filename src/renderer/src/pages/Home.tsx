@@ -157,7 +157,7 @@ function HomePage({ onConnect }: { onConnect: () => void }) {
           <div>{worth.control}</div>
         </div>
         {worth.points.length > 1
-          ? <LineChart ariaLabel={`Net worth ${overRange[worth.range]}`} height={228} labels={worth.labels} tipTitle={worth.titles} tipFormat={dollars} series={[{ name: 'Net worth', color: 'var(--marigold)', fill: true, values: worth.points.map((p) => p.net / 100) }]} />
+          ? <LineChart ariaLabel={`Net worth ${overRange[worth.range]}`} height={228} labels={worth.labels} tipTitle={worth.titles} tipFormat={dollars} series={[{ name: 'Net worth', color: 'var(--on-petrol)', fill: true, values: worth.points.map((p) => p.net / 100) }]} />
           : <p className="muted">The line starts once there are balances from two days.</p>}
         <PlanLine saved={plans.data?.[0]} />
       </section>

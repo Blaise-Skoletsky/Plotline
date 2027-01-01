@@ -1,9 +1,9 @@
-import type { CashFlow, Category, Debt, IsoDate, Settings, TaxFacts } from '@shared/types'
+import type { CashFlow, Category, Debt, IsoDate, Settings, TaxFacts, UnseenLoan } from '@shared/types'
 import type { PlanSeed } from '@shared/plan'
 import { estimateTax } from '@shared/tax'
 import { listCategories } from './budgets'
 import { DEBT_CATEGORIES, DEDUCTIBLE_CATEGORIES, RENT_CATEGORIES } from './categories'
-import { addMonthsTo, monthOf } from './dates'
+import { addDays, addMonthsTo, monthOf } from './dates'
 import type { Database } from './db'
 import { isSheltered, taxableGains, taxTreatment } from './investments'
 
@@ -42,6 +42,18 @@ export function listDebts(db: Database): Debt[] {
     FROM accounts a LEFT JOIN liabilities l ON l.account_id = a.id
     WHERE a.hidden = 0 AND (a.kind IN ('credit', 'loan') OR a.balance < 0 AND a.kind <> 'cash') ORDER BY a.balance`)
     .map(({ kind, subtype, balance, isOverdue, ...d }) => ({ ...d, type: debtType(kind, subtype), owed: Math.max(-balance, 0), isOverdue: isOverdue === 1 }))
+}
+
+const LOANS: [categoryId: string, type: UnseenLoan['type']][] = [['mortgage', 'mortgage'], ['auto-payment', 'auto loan'], ['student-loans', 'student loan'], ['loan-payment', 'other']]
+/** Loans the owner pays from an account here, while the loan itself is not here. */
+export function listUnseenLoans(db: Database, today: IsoDate): UnseenLoan[] {
+  const known = new Set(db.all<{ kind: string; subtype: string }>("SELECT kind, subtype FROM accounts WHERE kind = 'loan'").map((a) => debtType(a.kind, a.subtype)))
+  const ignored = JSON.parse(db.getMeta('loans_ignored') ?? '[]') as string[]
+  return LOANS.filter(([, type]) => !known.has(type) && !ignored.includes(type)).flatMap(([categoryId, type]) => {
+    const last = db.get<{ merchant: string; date: IsoDate; paid: number }>(
+      'SELECT merchant, date, -amount AS paid FROM counted WHERE category_id = ? AND amount < 0 AND date > ? ORDER BY date DESC LIMIT 1', categoryId, addDays(today, -120))
+    return last ? [{ type, ...last }] : []
+  })
 }
 
 const inList = (ids: string[]): string => ids.map((id) => `'${id}'`).join(', ')

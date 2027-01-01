@@ -17,12 +17,9 @@ export interface Desktop {
   /** What is in the backup the owner picks, or null when they cancel. */
   pickBackup(): Promise<Uint8Array | null>
   version: string
-  /** Where Plaid keys may be, best place first. The owner is told to fill in the first one. */
-  envFiles: string[]
 }
 
-export function electronDesktop(dataDir: string): Desktop {
-  const inDataDir = join(dataDir, '.env')
+export function electronDesktop(): Desktop {
   const requireEncryption = (): void => {
     if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) {
       throw new Error(`This computer cannot encrypt saved bank logins, or your data, so ${APP_NAME} will not store them. Sign in to your system account and try again.`)
@@ -46,8 +43,6 @@ export function electronDesktop(dataDir: string): Desktop {
       const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
       const { canceled, filePaths } = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
       return canceled || !filePaths[0] ? null : readFile(filePaths[0])
-    },
-    // The working folder comes before the app path, which is the build folder when a built file is started directly.
-    envFiles: app.isPackaged ? [inDataDir] : [join(process.cwd(), '.env'), join(app.getAppPath(), '.env'), inDataDir]
+    }
   }
 }

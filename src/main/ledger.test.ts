@@ -419,3 +419,18 @@ describe('where the life plan starts', () => {
     expect(await startsAt()).toBeCloseTo(await worth(), 2)
   })
 })
+
+it('points out a loan that is paid from here but not connected, until it is added or ignored', async () => {
+  const { core } = start()
+  await core.addManualAccount({ name: 'Checking', kind: 'cash', subtype: 'checking', balance: 100_000 })
+  const [checking] = await core.listAccounts()
+  for (const date of ['2026-04-08', '2026-06-08']) await core.addTransaction({ accountId: checking!.id, date, merchant: 'Dept Education', amount: -12_000, categoryId: 'student-loans' })
+  await core.addTransaction({ accountId: checking!.id, date: '2025-06-08', merchant: 'Old Lender', amount: -5_000, categoryId: 'mortgage' })
+  expect(await core.listUnseenLoans()).toEqual([{ type: 'student loan', merchant: 'Dept Education', date: '2026-06-08', paid: 12_000 }])
+  await core.ignoreUnseenLoan('student loan')
+  expect(await core.listUnseenLoans()).toEqual([])
+  await core.addTransaction({ accountId: checking!.id, date: '2026-06-09', merchant: 'Motor Credit', amount: -30_000, categoryId: 'auto-payment' })
+  expect(await core.listUnseenLoans()).toHaveLength(1)
+  await core.addManualAccount({ name: 'Car loan', kind: 'loan', subtype: 'auto', balance: -900_000 })
+  expect(await core.listUnseenLoans()).toEqual([])
+})

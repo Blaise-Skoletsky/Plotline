@@ -104,18 +104,18 @@ function AccountDetails({ account, onClose }: { account: Account; onClose: () =>
   )
 }
 
-function AddAccount({ onClose }: { onClose: () => void }) {
+export function AddAccount({ onClose, start }: { onClose: () => void; start?: { name: string; kind: AccountKind; subtype: string } }) {
   const add = useChange('addManualAccount')
-  const [name, setName] = useState('')
-  const [kind, setKind] = useState<AccountKind>('cash')
-  const [subtype, setSubtype] = useState('checking')
+  const [name, setName] = useState(start?.name ?? '')
+  const [kind, setKind] = useState<AccountKind>(start?.kind ?? 'cash')
+  const [subtype, setSubtype] = useState(start?.subtype ?? 'checking')
   const [balance, setBalance] = useState<number | null>(null)
   const owed = kinds[kind].side === 'owe'
   const ready = name.trim() && balance !== null
   return (
     <Dialog title="Add an account by hand" onClose={onClose}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); if (ready) add.mutate([{ name: name.trim(), kind, subtype, balance: owed ? -Math.abs(balance) : balance }], { onSuccess: onClose }) }}>
-        <p className="muted">For things no bank reports, such as a house, a car or cash at home. You update its balance yourself.</p>
+        <p className="muted">For things no connected bank reports, such as a house, a car or a loan. You update its balance yourself.</p>
         <Field label="Name"><input className="input" autoFocus value={name} placeholder="Honda Civic" onChange={(e) => setName(e.target.value)} /></Field>
         <div className="form-2">
           <Field label="Kind"><select className="input" value={kind} onChange={(e) => { const next = kindOrder.find((k) => k === e.target.value) ?? 'cash'; setKind(next); setSubtype(kinds[next].subtypes[0] ?? '') }}>{kindOrder.map((k) => <option key={k} value={k}>{kinds[k].name}</option>)}</select></Field>

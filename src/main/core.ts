@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { APP_NAME } from '@shared/brand'
 import { planSchema, type Plan } from '@shared/plan'
-import type { Account, AccountKind, ApiHandlers, AppStatus, Category, Connection, DebtTerms, Goal, GoalDraft, IsoDate, Profile, Rule, RuleDraft } from '@shared/types'
+import type { Account, AccountKind, ApiHandlers, AppStatus, Category, Connection, DebtTerms, Goal, GoalDraft, IsoDate, Rule, RuleDraft } from '@shared/types'
 import { getBudget, listCategories, setBudget } from './budgets'
 import { matchingIds, reclassify, readRules } from './classify'
 import { localToday } from './dates'
@@ -12,10 +12,11 @@ import { makeBackup, readBackup } from './backup'
 import { Database, encryptInPlace } from './db'
 import { DEMO_VERSION, demoPlan, refreshDemo } from './demo'
 import { BACKUP_EXTENSION, type Desktop } from './desktop'
-import { getCashFlow, getPlanSeed, getTaxFacts, listDebts } from './insights'
+import { getCashFlow, getPlanSeed, getTaxFacts, listDebts, listUnseenLoans } from './insights'
 import { getPortfolio } from './investments'
 import { getNetWorth, takeSnapshots, weeklyTrends } from './networth'
 import { Banks } from './plaid'
+import { readKeysFile } from './plaid-keys'
 import { addRecurring, listRecurring, refreshRecurring } from './recurring'
 import { getReport, reportCsv } from './reports'
 import { SettingsStore } from './settings'
@@ -40,7 +41,7 @@ export type Core = ApiHandlers & {
 }
 
 const TREND_WEEKS = 26
-/** Everything the app writes about its owner. The Plaid keys belong to the owner and are left alone. */
+/** Everything the app writes about its owner, Plaid keys included. */
 const OWN_FILE = /^(data\.key|settings\.(enc|json)|(live|sandbox|demo)\.db)/
 const debtTerms = z.record(z.string(), z.object({ apr: z.number().min(0).max(10).optional(), minimum: z.number().int().min(0).optional() }))
 const DEMO_ONLY = 'Banks connect to your own data, not to the demo. Switch to your own data first.'
@@ -53,11 +54,14 @@ export function createCore({ dataDir, desktop, clock = () => new Date(), fetch, 
   const vault = new Vault(dataDir, desktop)
   let settings!: SettingsStore
   const open = new Map<string, Database>()
-  const banks = new Banks({ desktop, today, now, fetch, pollEvery })
+  const oldKeysFile = join(dataDir, '.env')
+  const banks = new Banks({ desktop, keys: () => settings.plaidKeys, today, now, fetch, pollEvery })
 
   /** Runs each time the key becomes readable. */
   function begin(): void {
     settings = new SettingsStore(dataDir, clock().getFullYear(), vault.key)
+    const readable = settings.plaidKeys ? null : readKeysFile(oldKeysFile)
+    if (readable) settings.setPlaidKeys(readable)
     for (const name of ['live', 'sandbox', 'demo']) {
       // Opening that file tries again and shows the reason.
       try { encryptInPlace(join(dataDir, `${name}.db`), vault.key) } catch { /* the readable file is still there */ }
@@ -70,10 +74,9 @@ export function createCore({ dataDir, desktop, clock = () => new Date(), fetch, 
   if (vault.state === 'open') begin()
 
   function fileName(): 'demo' | 'live' | 'sandbox' {
-    const { profile } = settings
-    const plaid = banks.status()
+    const { profile, plaidKeys } = settings
     // Made-up banks get a file of their own, so they never mix with real accounts and their logins never meet the wrong keys.
-    return profile === 'live' && plaid.configured && plaid.environment === 'sandbox' ? 'sandbox' : profile
+    return profile === 'live' && plaidKeys?.environment === 'sandbox' ? 'sandbox' : profile
   }
   function db(): Database {
     const { profile } = settings
@@ -104,7 +107,7 @@ export function createCore({ dataDir, desktop, clock = () => new Date(), fetch, 
     database.run('INSERT INTO plans (id, position, body) VALUES (?, 0, ?)', plan.id, JSON.stringify(plan))
   }
 
-  const status = (): AppStatus => ({ version: desktop.version, profile: settings.profile, plaid: banks.status() })
+  const status = (): AppStatus => ({ version: desktop.version, profile: settings.profile, plaid: { environment: settings.plaidKeys?.environment ?? null, readableFile: settings.plaidKeys && readKeysFile(oldKeysFile) ? oldKeysFile : null } })
 
   function manualAccount(id: string): void {
     const account = db().get<{ connectionId: string | null }>('SELECT connection_id AS connectionId FROM accounts WHERE id = ?', id)
@@ -211,7 +214,7 @@ export function createCore({ dataDir, desktop, clock = () => new Date(), fetch, 
       } finally { settings.setProfile(profile) }
       if (left.length && !anyway) return { type: 'still connected', banks: left }
       closeFiles()
-      for (const file of readdirSync(dataDir)) if (OWN_FILE.test(file) || file.startsWith('set-aside-')) rmSync(join(dataDir, file), { recursive: true, force: true })
+      for (const file of readdirSync(dataDir)) if (OWN_FILE.test(file) || file.startsWith('set-aside-') || file === '.env') rmSync(join(dataDir, file), { recursive: true, force: true })
       vault.load()
       begin()
       return { type: 'deleted' }
@@ -225,6 +228,20 @@ export function createCore({ dataDir, desktop, clock = () => new Date(), fetch, 
     },
     getSettings: () => settings.get(),
     saveSettings: (patch) => settings.save(patch),
+
+    async savePlaidKeys({ clientId, secret }) {
+      if (typeof clientId !== 'string' || typeof secret !== 'string' || !clientId.trim() || !secret.trim()) throw new Error('Enter both the client ID and the secret.')
+      const keys = await banks.identify(clientId.trim(), secret.trim())
+      // Which file the banks are in depends on the keys, so nothing may still be writing to the old one.
+      await banks.settle()
+      settings.setPlaidKeys(keys)
+      return status()
+    },
+    deleteReadableKeys() {
+      if (!settings.plaidKeys) throw new Error('Save your keys in the app first.')
+      rmSync(oldKeysFile, { force: true })
+    },
+    getConnectionsUsed: () => settings.profile === 'live' ? banks.used(db()) : null,
 
     listConnections: () => db().all<{ id: string; institution: string; status: string; error: string | null; lastSyncedAt: string | null; accountCount: number }>(`
       SELECT c.id, c.institution, c.status, c.error, c.last_synced_at AS lastSyncedAt, (SELECT COUNT(*) FROM accounts a WHERE a.connection_id = c.id) AS accountCount
@@ -388,6 +405,8 @@ export function createCore({ dataDir, desktop, clock = () => new Date(), fetch, 
 
     getPortfolio: () => getPortfolio(db(), today()),
     listDebts: () => listDebts(db()),
+    listUnseenLoans: () => listUnseenLoans(db(), today()),
+    ignoreUnseenLoan: (type) => db().setMeta('loans_ignored', JSON.stringify([...new Set([...JSON.parse(db().getMeta('loans_ignored') ?? '[]') as string[], type])])),
     getDebtTerms: () => JSON.parse(db().getMeta('debt_terms') ?? '{}') as DebtTerms,
     saveDebtTerms: (terms) => db().setMeta('debt_terms', JSON.stringify(debtTerms.parse(terms))),
     getCashFlow: ({ from, to }) => getCashFlow(db(), from, to),

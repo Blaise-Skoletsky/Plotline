@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type PointerEvent, type ReactNode } from 'react'
 import { Panel, Segmented, useWidth } from '@ui'
 import type { PlanYear } from '@shared/plan'
 import { newSavings } from '@shared/project'
@@ -39,7 +39,7 @@ const groups: Group[] = [
   ] }
 ]
 
-/** One small chart for every kind of money, all showing the same year. Pointing at any of them moves the year in all. */
+/** One small chart for every kind of money, all showing the same year. Pointing at a bar reads that one. The year only changes with the slider or a click. */
 export function MoneyByYear({ years, inToday, dollarsSwitch }: { years: PlanYear[]; inToday: boolean; dollarsSwitch: ReactNode }) {
   const [per, setPer] = useState<'year' | 'month'>('year')
   const [picked, setPicked] = useState<number | null>(null)
@@ -53,6 +53,7 @@ export function MoneyByYear({ years, inToday, dollarsSwitch }: { years: PlanYear
         <label htmlFor="money-age"><b>Age {at.age}</b> <span className="muted">in {at.year}</span></label>
         <input id="money-age" type="range" className="slider" min={first.age} max={last.age} value={age} onChange={(e) => setPicked(Number(e.target.value))} />
       </div>
+      <p className="small muted">Drag to another age, or click a bar in any chart.</p>
       {groups.map((group) => {
         const flows = group.flows.filter((f) => years.some((y) => f.of(y) >= 1))
         return flows.length > 0 && (
@@ -62,7 +63,7 @@ export function MoneyByYear({ years, inToday, dollarsSwitch }: { years: PlanYear
               {flows.map((f) => (
                 <div className="flow-card" key={f.name}>
                   <span className="name">{f.name}</span>
-                  <b className="num">{dollars(f.of(at) * scale(at))}</b>
+                  <b className={`num ${f.of(at) < 1 ? 'none' : ''}`}>{dollars(f.of(at) * scale(at))}</b>
                   <Bars label={f.name} years={years} values={years.map((y) => f.of(y) * scale(y))} color={group.color} at={age - first.age} onPick={(i) => setPicked(first.age + i)} />
                   <span className="small muted note">{f.of(at) >= 1 && f.note?.(at, (v) => shortDollars(v * scale(at)))}</span>
                 </div>
@@ -80,17 +81,19 @@ const HEIGHT = 92, TOP = 16, BOTTOM = 18
 
 function Bars({ label, years, values, color, at, onPick }: { label: string; years: PlanYear[]; values: number[]; color: string; at: number; onPick: (index: number) => void }) {
   const [ref, width] = useWidth()
+  const [hover, setHover] = useState<number | null>(null)
   const most = Math.max(1, ...values), floor = HEIGHT - BOTTOM
   const slot = width / values.length, bar = Math.max(1, slot - (slot > 4 ? 2 : 1))
   const x = (i: number) => i * slot
+  const barAt = (e: PointerEvent<SVGSVGElement>) => Math.min(values.length - 1, Math.max(0, Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left) / slot)))
   return (
     <div ref={ref} style={{ height: HEIGHT, overflow: 'hidden' }}>
       {width > 0 && (
         <svg width={width} height={HEIGHT} role="img" aria-label={`${label} from age ${years[0]!.age} to ${years.at(-1)!.age}, at most ${dollars(most)}`}
-          onPointerMove={(e) => onPick(Math.min(values.length - 1, Math.max(0, Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left) / slot))))}>
+          onPointerMove={(e) => { const i = barAt(e); setHover(i); if (e.buttons === 1) onPick(i) }} onPointerLeave={() => setHover(null)} onPointerDown={(e) => { if (e.button === 0) onPick(barAt(e)) }}>
           <line className="grid" x1={0} x2={width} y1={TOP} y2={TOP} />
-          <text x={width} y={TOP - 4} textAnchor="end">{shortDollars(most)}</text>
-          {values.map((v, i) => { const h = Math.max(0, v / most) * (floor - TOP); return h > 0 && <rect key={i} x={x(i)} y={floor - h} width={bar} height={h} rx={Math.min(1.5, bar / 3)} fill={color} opacity={i === at ? 1 : .42} /> })}
+          {hover === null ? <text x={width} y={TOP - 4} textAnchor="end">{shortDollars(most)}</text> : <text className="reading" x={width} y={TOP - 4} textAnchor="end">{dollars(values[hover] ?? 0)} at {years[hover]?.age}</text>}
+          {values.map((v, i) => { const h = Math.max(0, v / most) * (floor - TOP); return h > 0 && <rect key={i} x={x(i)} y={floor - h} width={bar} height={h} rx={Math.min(1.5, bar / 3)} fill={color} opacity={i === at || i === hover ? 1 : .5} /> })}
           <line className="zero" x1={0} x2={width} y1={floor} y2={floor} />
           <path className="here" d={`M${Math.min(width - 4, Math.max(4, x(at) + bar / 2)) - 4},${floor + 7}l4,-5l4,5z`} />
           <text x={0} y={HEIGHT - 2} opacity={x(at) < 24 ? 0 : 1}>{years[0]!.age}</text><text x={width} y={HEIGHT - 2} textAnchor="end" opacity={x(at) > width - 28 ? 0 : 1}>{years.at(-1)!.age}</text>

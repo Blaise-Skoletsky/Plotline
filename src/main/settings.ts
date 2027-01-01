@@ -2,6 +2,7 @@ import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Profile, Settings } from '@shared/types'
 import { z } from 'zod'
+import { plaidKeysSchema, type PlaidKeys } from './plaid-keys'
 import { replaceFile, seal, subkey, unseal } from './vault'
 import { DEMO_BIRTH_YEARS_AGO, DEMO_SALARY } from './demo'
 
@@ -14,7 +15,7 @@ const personal = z.object({
   retirementContributionRate: z.number().min(0).max(1)
 })
 type Personal = z.infer<typeof personal>
-const fileSchema = z.object({ profile: z.enum(['demo', 'live']), ...shared.shape, demo: personal, live: personal })
+const fileSchema = z.object({ profile: z.enum(['demo', 'live']), ...shared.shape, demo: personal, live: personal, plaid: plaidKeysSchema.nullable().default(null) })
 type SettingsFile = z.infer<typeof fileSchema>
 
 /** The theme is the same everywhere. Everything about the person belongs to a profile. */
@@ -30,7 +31,7 @@ export class SettingsStore {
     this.#oldPath = join(dataDir, 'settings.json')
     this.#key = subkey(key, 'settings')
     const defaults: SettingsFile = {
-      profile: 'demo', theme: 'system',
+      profile: 'demo', theme: 'system', plaid: null,
       demo: { filingStatus: 'single', stateTaxRate: 0.05, birthYear: year - DEMO_BIRTH_YEARS_AGO, grossSalary: DEMO_SALARY, retirementContributionRate: 0.06 },
       live: { filingStatus: 'single', stateTaxRate: 0.05, birthYear: null, grossSalary: null, retirementContributionRate: 0 }
     }
@@ -60,6 +61,9 @@ export class SettingsStore {
 
   get profile(): Profile { return this.#file.profile }
   setProfile(profile: Profile): void { this.#write({ ...this.#file, profile }) }
+
+  get plaidKeys(): PlaidKeys | null { return this.#file.plaid }
+  setPlaidKeys(plaid: PlaidKeys): void { this.#write({ ...this.#file, plaid }) }
 
   get person(): Personal { return this.#file.live }
   /** From a backup. Anything that does not fit is left as it was. */

@@ -11,7 +11,6 @@ export const shortDollars = (value: number) => (Math.abs(value) < 1000 ? whole.f
 /** Cents in. */
 export const money = (cents: Cents) => whole.format(Math.round(cents / 100) || 0)
 export const moneyExact = (cents: Cents) => exact.format(cents / 100)
-export const signedMoney = (cents: Cents) => (cents > 0 ? '+' : '') + moneyExact(cents)
 
 export const percent = (fraction: number, digits = 1) => `${(fraction * 100).toFixed(digits)}%`
 

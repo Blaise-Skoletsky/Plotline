@@ -173,5 +173,16 @@ export function LifeLine({ plan, base, lines, inToday, height, onMove, onOpen }:
   )
 }
 
+/** The same lines as the big chart, without axes or events. */
+export function MiniLine({ base, lines, inToday }: { base: Projection; lines: ShownLine[]; inToday: boolean }) {
+  const [ref, width] = useWidth()
+  const height = 48
+  const all = [...lines, { id: 'plan', color: 'var(--line-color)', projection: base }].map((l) => ({ id: l.id, color: l.color, values: [l.projection.startNetWorth, ...l.projection.years.map((y) => y.netWorth * (inToday ? y.toToday : 1))] }))
+  const values = all.flatMap((l) => l.values)
+  const x = scaleLinear().domain([0, base.years.length]).range([0, width]), y = scaleLinear().domain([Math.min(0, ...values), Math.max(1, ...values)]).range([height - 2, 2])
+  const path = line<number>().x((_, i) => x(i)).y((v) => y(v)).curve(curveMonotoneX)
+  return <div className="mini" ref={ref}>{width > 0 && <svg width={width} height={height}>{all.map((l) => <path key={l.id} d={path(l.values) ?? ''} style={{ stroke: l.color, ...(l.id === 'plan' && { strokeWidth: 2.5 }) }} />)}</svg>}</div>
+}
+
 const labelOf = (pin: Pin) => { const name = pin.name.length > 24 ? `${pin.name.slice(0, 23)}…` : pin.name; return `${name} ${pin.age}` }
 const shortOf = (years: PlanYear[], id: string) => { for (const y of years) for (const n of y.notAffordable) if (n.id === id) return n.short; return null }

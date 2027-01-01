@@ -7,7 +7,7 @@ import { electronDesktop } from './desktop'
 const IDLE_SECONDS = 10 * 60
 
 export function createApi({ dataDir, onLocked }: { dataDir: string; onLocked: () => void }): ApiHandlers {
-  const { close, lockIfIdle, ...handlers } = createCore({ dataDir, desktop: electronDesktop(dataDir), onLocked })
+  const { close, lockIfIdle, ...handlers } = createCore({ dataDir, desktop: electronDesktop(), onLocked })
   app.once('will-quit', close)
   powerMonitor.on('lock-screen', lockIfIdle)
   powerMonitor.on('suspend', lockIfIdle)

@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Plus, Redo2, Undo2 } from 'lucide-react'
 import { ErrorNote, Segmented } from '@ui'
 import type { OutcomeRange, Plan, PlanStart, Projection } from '@shared/plan'
@@ -7,7 +7,7 @@ import { dollars, shortDollars, today } from '../../format'
 import { createEvent, eventTypes, scenarioColor, specOf } from './eventSpecs'
 import { EventDrawer, EventList, moveEvent, RetirementDrawer } from './EventEditor'
 import { Levers } from './Levers'
-import { LifeLine, RETIREMENT, type ShownLine } from './LifeLine'
+import { LifeLine, MiniLine, RETIREMENT, type ShownLine } from './LifeLine'
 import { Menu, MenuItem } from './Menu'
 import { MoneyByYear } from './MoneyByYear'
 import { usePlanEditor, type Change } from './usePlanEditor'
@@ -36,6 +36,7 @@ export function Planner({ saved, accounts, menu }: { saved: Plan; accounts: Plan
   const [dollarsOf, setDollarsOf] = useState<'today' | 'future'>(() => (localStorage.getItem(DOLLARS_KEY) === 'future' ? 'future' : 'today'))
   const [openId, setOpenId] = useState<string | null>(null)
   const inToday = dollarsOf === 'today'
+  const stage = useRef<HTMLDivElement>(null)
 
   const base = useMemo(() => project(plan, null), [plan])
   const items = useMemo(() => plan.scenarios.map((scenario, i): WhatIf => ({ scenario, color: scenarioColor(i), projection: project(plan, scenario.id) })), [plan])
@@ -67,7 +68,8 @@ export function Planner({ saved, accounts, menu }: { saved: Plan; accounts: Plan
         </div>
       </header>
       <div className="plan-live">
-        <div className="plan-stage">
+        <Pinned watch={stage} plan={plan} base={base} lines={lines} inToday={inToday} />
+        <div className="plan-stage" ref={stage}>
           <div className="plan-width"><LifeLine plan={plan} base={base} lines={lines} inToday={inToday} height={290} onOpen={setOpenId}
             onMove={(id, age, key) => change((p) => (id === RETIREMENT ? { ...p, assumptions: { ...p.assumptions, retirementAge: age } } : moveEvent(p, id, age)), key)} /></div>
         </div>
@@ -86,6 +88,27 @@ export function Planner({ saved, accounts, menu }: { saved: Plan; accounts: Plan
       </div>
       {openId === RETIREMENT && <RetirementDrawer plan={plan} change={change} onClose={() => setOpenId(null)} />}
       {openEvent && <EventDrawer key={openEvent.id} plan={plan} event={openEvent} scenarioId={ownerScenario} change={change} onClose={() => setOpenId(null)} />}
+    </div>
+  )
+}
+
+function Pinned({ watch, plan, base, lines, inToday }: { watch: RefObject<HTMLDivElement | null>; plan: Plan; base: Projection; lines: ShownLine[]; inToday: boolean }) {
+  const [on, setOn] = useState(false)
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => setOn(!!entry && !entry.isIntersecting && entry.boundingClientRect.top < 0), { rootMargin: '-120px 0px 0px' })
+    observer.observe(watch.current!)
+    return () => observer.disconnect()
+  }, [watch])
+  const last = base.years.at(-1)!, retirement = base.years.find((y) => y.age >= plan.assumptions.retirementAge) ?? last
+  const { runsOutAt } = base.summary
+  const worth = (y: typeof last) => shortDollars(y.netWorth * (inToday ? y.toToday : 1))
+  return (
+    <div className="plan-pinned" data-on={on ? '' : undefined} aria-hidden>
+      <div><div className="plan-width">
+        <p>Retire at {retirement.age}<br /><b>{worth(retirement)}</b></p>
+        <MiniLine base={base} lines={lines} inToday={inToday} />
+        <p>{runsOutAt === null ? <>At {last.age}<br /><b>{worth(last)}</b></> : <>Money runs out<br /><b>at {runsOutAt}</b></>}</p>
+      </div></div>
     </div>
   )
 }

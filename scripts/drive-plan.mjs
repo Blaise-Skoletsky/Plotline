@@ -34,6 +34,10 @@ try {
   await step('a home out of reach says so and can be moved', async () => {
     await page.getByRole('button', { name: 'Add a what-if' }).click()
     await page.getByRole('button', { name: 'Buy a home', exact: true }).click()
+    // The demo moves with today's date, so which price is out of reach now but not later is found by trying.
+    const move = editor.getByRole('button', { name: /^Move it to/ })
+    await editor.getByRole('switch', { name: 'Buy a home' }).click()
+    for (let price = 800_000; price <= 1_400_000 && !await move.isVisible(); price += 25_000) { await editor.getByLabel(/^Price/).fill(String(price)); await page.waitForTimeout(150) }
     await editor.getByText('so the home is not bought').waitFor()
     await page.locator('.what-if').getByText('so it does not happen').waitFor()
     await editor.getByText('so the home is not bought').scrollIntoViewIfNeeded()
@@ -63,6 +67,29 @@ try {
     await panel.getByText('You changed something since this run').waitFor({ state: 'detached' })
     await panel.evaluate((n) => n.scrollIntoView({ block: 'end' }))
     await shot('simulation-no-markets')
+  })
+  await step('pointing at a yearly chart reads it, and only a click changes the age', async () => {
+    const card = page.locator('.flow-card').first(), age = page.locator('.year-pick b'), before = await age.textContent()
+    await card.scrollIntoViewIfNeeded()
+    const box = await card.locator('svg').boundingBox()
+    await page.mouse.move(box.x + box.width * .3, box.y + box.height / 2)
+    await card.locator('.reading').waitFor()
+    assert.equal(await age.textContent(), before)
+    await shot('hover')
+    await page.mouse.click(box.x + box.width * .3, box.y + box.height / 2)
+    assert.notEqual(await age.textContent(), before)
+  })
+  await step('a slim chart takes over once the big one is gone, without moving the page', async () => {
+    const pinned = page.locator('.plan-pinned > div'), at = (selector) => page.locator(selector).evaluate((n) => n.offsetTop)
+    const salary = page.getByLabel('Salary slider')
+    await page.locator('.plan-head').evaluate((n) => n.scrollIntoView())
+    const before = await at('.plan-body >> nth=0')
+    await pinned.waitFor({ state: 'hidden' })
+    await salary.evaluate((n) => n.scrollIntoView({ block: 'center' }))
+    await page.locator('.more').first().evaluate((n) => n.scrollIntoView({ block: 'center' }))
+    await pinned.waitFor({ state: 'visible' })
+    assert.equal(await at('.plan-body >> nth=0'), before)
+    await shot('pinned')
   })
   assert.deepEqual(errors, [])
 } finally {

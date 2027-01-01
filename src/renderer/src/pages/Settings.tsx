@@ -7,6 +7,7 @@ import { useApi, useChange } from '../data'
 import { useRefreshState } from '../refresh'
 import { ConnectBank } from './AccountsConnect'
 import { Connections } from './AccountsConnections'
+import { PlaidKeysSection } from './PlaidKeys'
 import { SecuritySections } from './SettingsSecurity'
 import './Settings.css'
 
@@ -58,7 +59,7 @@ export function Settings() {
   const [connecting, setConnecting] = useState<{ again?: Connection } | null>(null)
   const error = status.error ?? settings.error ?? connections.error
   if (!status.data || !settings.data || !connections.data) return <Page title="Settings"><ErrorNote error={error} /></Page>
-  const { profile, plaid } = status.data
+  const { profile } = status.data
   const profiles: { value: Profile; name: string; text: string }[] = [
     { value: 'demo', name: 'Demo data', text: 'A made-up person with two years of history. Try anything, none of it is yours.' },
     { value: 'live', name: 'My data', text: 'Your own banks and accounts. Empty until you connect one or add an account by hand.' }
@@ -82,15 +83,7 @@ export function Settings() {
             <ErrorNote error={connections.data.length ? refresh.error : null} />
           </div>
         </section>
-        <section className="set">
-          <div><h2>Plaid keys</h2><p>Plaid is the service that talks to your banks. You need your own free account with them.</p></div>
-          <div>
-            {plaid.configured
-              ? <div className="row wrap"><span className="tag good">Keys found</span><span>{plaid.environment === 'sandbox' ? 'They are for the sandbox, which only has made-up banks. What you connect with them is kept apart from your real data.' : 'They are for production, so real banks work.'}</span></div>
-              : <div className="row"><span className="tag warn">No keys yet</span></div>}
-            <p className="muted">{plaid.configured ? 'To change them, edit' : 'Copy the client ID and secret from the Plaid dashboard into'} <code>{plaid.keysFile}</code>, then restart the app. The names are <code>PLAID_CLIENT_ID</code>, <code>PLAID_SECRET</code> and <code>PLAID_ENV</code>. {APP_NAME} never shows their values.</p>
-          </div>
-        </section>
+        <PlaidKeysSection />
         <section className="set">
           <div><h2>Theme</h2></div>
           <div><div><Segmented label="Theme" value={settings.data.theme} options={[{ value: 'system', label: 'Match Windows' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} onChange={(theme) => save.mutate([{ theme }])} /></div><ErrorNote error={save.error} /></div>
@@ -100,7 +93,7 @@ export function Settings() {
           <div><TaxDetails key={profile} settings={settings.data} /></div>
         </section>
         <SecuritySections profile={profile} />
-        <p className="small faint">{APP_NAME} {status.data.version}</p>
+        <p className="small faint">{APP_NAME} {status.data.version}. Its numbers are estimates, not financial or tax advice.</p>
       </Panel>
       {connecting && <ConnectBank again={connecting.again} onClose={() => setConnecting(null)} />}
     </Page>

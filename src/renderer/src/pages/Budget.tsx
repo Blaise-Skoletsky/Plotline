@@ -95,7 +95,7 @@ export function Budget() {
   return (
     <Page title="Budget" actions={actions}>
       <ErrorNote error={error ?? fill.error} />
-      <Income view={view} period={period} now={now} />
+      <Income view={view} now={now} />
       {budgeted.length ? <Lead view={view} period={period} now={now} usualShare={pace.data?.share ?? null} unplanned={sum(open, (l) => l.actual)} />
         : locked ? <Panel><Empty title={`No budget for ${label}`} action={<Button onClick={() => setStart(startOf(period, now))}>Go to this {period}</Button>}>Budgets start in the {period} you set them. The list below shows what was spent.</Empty></Panel>
         : <Panel><Empty title="Set your first budget" action={fillButton('primary')}>{fillable.length ? 'Start from what you usually spend in each category, then change any amount in the list below.' : 'Pick any category below and type an amount for it.'}</Empty></Panel>}
@@ -130,14 +130,14 @@ export function Budget() {
 }
 
 /** The income this budget hands out, and how much of it is planned and spent. */
-function Income({ view, period, now }: { view: BudgetView; period: BudgetPeriod; now: IsoDate }) {
+function Income({ view, now }: { view: BudgetView; now: IsoDate }) {
   const past = view.end < now, future = view.start > now
   const plan = allocation(view)
   const received = sum(view.income, (l) => l.actual), spent = sum(view.expenses, (l) => l.actual)
   const income = past ? Math.max(0, received) : plan.income
   const left = income - plan.budgeted, unspent = income - spent
   const of = (value: Cents) => income > 0 ? `${percent(value / income, 0)} of income` : ''
-  const bar = (label: string, value: Cents, color: string) => <div className={`meter ${value - income >= 50 ? 'over' : color}`} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={income / 100} aria-valuenow={value / 100}><i style={{ width: `${income > 0 ? Math.min(100, Math.max(0, value / income * 100)) : value > 0 ? 100 : 0}%` }} /></div>
+  const bar = (label: string, value: Cents, color = '') => <div className={`meter ${value - income >= 50 ? 'over' : color}`} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={income / 100} aria-valuenow={value / 100}><i style={{ width: `${income > 0 ? Math.min(100, Math.max(0, value / income * 100)) : value > 0 ? 100 : 0}%` }} /></div>
   return (
     <Panel>
       <div className="an-lead">
@@ -149,12 +149,12 @@ function Income({ view, period, now }: { view: BudgetView; period: BudgetPeriod;
           <div>
             <div className="row spread"><span><b>{money(plan.budgeted)}</b> <span className="muted">budgeted{income > 0 && `, ${of(plan.budgeted)}`}</span></span>
               <b className={isOver(left) ? 'loss' : ''}>{isOver(left) ? `${money(-left)} more than your income` : past ? `${money(left)} not budgeted` : left < 50 ? 'All of it budgeted' : `${money(left)} left to budget`}</b></div>
-            {bar('Share of income budgeted', plan.budgeted, 'planned')}
+            {bar('Share of income budgeted', plan.budgeted)}
           </div>
           {!future && <div>
             <div className="row spread"><span><b>{money(spent)}</b> <span className="muted">spent{income > 0 && `, ${of(spent)}`}</span></span>
               <b className={isOver(unspent) ? 'loss' : ''}>{isOver(unspent) ? `${money(-unspent)} more than your income` : `${money(unspent)} not spent`}</b></div>
-            {bar('Share of income spent', spent, '')}
+            {bar('Share of income spent', spent, 'spent')}
           </div>}
           {!past && isOver(left) && <p className="small muted">Lower some categories, or raise your income if it is really higher.</p>}
         </div>
@@ -250,7 +250,7 @@ function Line({ line, kind, period, locked, limit, onOpen }: { line: BudgetLine;
           {!income && usualAmount === 0 && limit > 0 && <span>Up to {money(limit)}</span>}
           {kind === 'expense' && <label>Carry over what is left<Switch label="Carry over what is left" checked={draft.rollsOver} onChange={(rollsOver) => setDraft({ ...draft, rollsOver })} /></label>}
         </div>
-      ) : hasBudget(line) || assumed > 0 ? <div className={`meter ${kind === 'income' ? 'whole' : isOver(left) ? 'over' : ''}`} role="meter" aria-label={`${category.name} ${kind === 'income' ? 'received' : 'spent'}`} aria-valuemin={0} aria-valuemax={Math.max(0, total) / 100} aria-valuenow={line.actual / 100}><i style={{ width: `${Math.min(100, Math.max(0, share * 100))}%` }} /></div>
+      ) : hasBudget(line) || assumed > 0 ? <div className={`meter ${kind !== 'income' && isOver(left) ? 'over' : ''}`} role="meter" aria-label={`${category.name} ${kind === 'income' ? 'received' : 'spent'}`} aria-valuemin={0} aria-valuemax={Math.max(0, total) / 100} aria-valuenow={line.actual / 100}><i style={{ width: `${Math.min(100, Math.max(0, share * 100))}%` }} /></div>
         : usualAmount > 0 && !locked ? <span className="small muted">Usually {money(usualAmount)} <button type="button" className="an-text-btn" disabled={save.isPending} aria-label={`Use ${money(usualAmount)} for ${category.name}`} onClick={() => store(usualAmount, line.rollsOver)}>Use it</button>{save.error && <span className="loss" role="alert"> {save.error.message}</span>}</span> : null}</td>
       <td className="r">{money(line.actual)}</td>
       <td className="r">{editing

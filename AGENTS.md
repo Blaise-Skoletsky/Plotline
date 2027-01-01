@@ -14,7 +14,9 @@ A local Electron app for tracking money and planning a whole life of it. Nothing
 
 ## Rules
 
-- Plaid keys are read from `.env`, which may hold production keys. Scripts must start the app through `scripts/sandbox-folder.mjs`, which only uses `.env.sandbox`. Never print, log or commit them. Access tokens are encrypted before they are stored.
+- Plaid keys are typed in Settings and stored in the encrypted settings file. `plaid-keys.ts` still reads the plain `.env` that versions before 0.4 used, once, to move them over. Never print, log or commit keys. Access tokens are encrypted before they are stored.
+- Scripts must start the app through `scripts/sandbox-folder.mjs`, which only uses the sandbox keys in `.env.sandbox`. `.env.example` shows its shape.
+- Plaid's Trial plan allows 10 connections ever, so nothing may exchange a public token for a real bank without the owner asking. `plaid.ts` checks for a duplicate before the exchange.
 - Anything about the owner goes in the encrypted database or settings, never in `localStorage` or a plain file. A new file the app writes must match `OWN_FILE` in `core.ts`, or deleting everything will miss it.
 - Installed builds have no debugger. Test one with `drive-security.mjs --exe=`.
 - Screen text follows pstack's `unslop` skill: plain words, sentence case, no dashes as punctuation, no filler.
@@ -23,4 +25,18 @@ A local Electron app for tracking money and planning a whole life of it. Nothing
 
 ## Checks
 
-`npm run typecheck`, `npm test`, `npm run build`, then `node scripts/shots.mjs [page ...]` to see the built app with demo data. `node scripts/drive-reports.mjs` clicks through Reports and checks every total against the transactions it opens.
+`npm run typecheck`, `npm test` and `npm run build` come first. The scripts below use the built app. They need `.env.sandbox`, which keeps real keys out. Those with a star also talk to Plaid's sandbox.
+
+```
+node scripts/shots.mjs [page ...]                 screenshots of every page, in .shots
+node scripts/drive-daily.mjs --out=out            categories, rules, recurring, splits, accounts by hand
+node scripts/check-analysis.mjs --out=out         that reports, cash flow and budgets agree
+node scripts/drive-reports.mjs                    filters, totals against the transactions they open, exports
+node scripts/drive-plan.mjs                       home equity and simulated futures on the life plan
+node scripts/drive-refresh.mjs                    refreshes by itself on opening and every 3 hours
+node scripts/drive-security.mjs                   password, lock and delete, and that nothing readable is on disk
+node scripts/drive-keys.mjs                     * entering Plaid keys, and moving older ones over
+node scripts/live-check.mjs --out=out           * a sandbox bank, checked in detail
+node scripts/drive-live.mjs                     * connects a sandbox bank through the screen
+node scripts/drive-oauth.mjs                    * signs in to a sandbox bank on the bank's own page, in Chrome
+```

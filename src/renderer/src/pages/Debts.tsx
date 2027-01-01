@@ -1,10 +1,12 @@
 import './Debts.css'
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import type { Cents, Debt, DebtTerms } from '@shared/types'
-import { Button, Empty, ErrorNote, Field, Legend, LineChart, Meter, NumberInput, Page, Panel, Segmented, Stat, Switch } from '@ui'
+import type { Cents, Debt, DebtTerms, UnseenLoan } from '@shared/types'
+import { Button, Empty, ErrorNote, Field, Legend, LineChart, Meter, NumberInput, Page, Panel, Stat, Switch } from '@ui'
 import { useApi, useChange } from '../data'
 import { addDays, addMonths, dollars, fullDate, money, monthName, percent, shortDate, today } from '../format'
 import { useNav } from '../nav'
+import { AddAccount } from './Accounts'
+import { ConnectBank } from './AccountsConnect'
 import { timeLabels } from './CashFlow.periods'
 import { planPayoff, type PlanDebt, type Strategy } from './Debts.payoff'
 
@@ -19,6 +21,32 @@ const strategies = [{ value: 'rate', label: 'Highest rate first' }, { value: 'ba
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 const duration = (months: number) => [months >= 12 ? count(Math.floor(months / 12), 'year') : '', months % 12 ? count(months % 12, 'month') : ''].filter(Boolean).join(' and ')
+
+const loanSubtype: Record<UnseenLoan['type'], string> = { 'student loan': 'student', mortgage: 'mortgage', 'auto loan': 'auto', other: 'personal' }
+const loanName: Record<UnseenLoan['type'], string> = { 'student loan': 'a student loan', mortgage: 'a mortgage', 'auto loan': 'an auto loan', other: 'a loan' }
+
+function UnseenLoans() {
+  const loans = useApi('listUnseenLoans').data ?? []
+  const ignore = useChange('ignoreUnseenLoan')
+  const [adding, setAdding] = useState<UnseenLoan | null>(null), [connecting, setConnecting] = useState(false)
+  return (
+    <>
+      {loans.map((l) => (
+        <div className="notice" key={l.type}>
+          <p>You paid {l.merchant} {money(l.paid)} on {shortDate(l.date)}, which looks like {loanName[l.type]}. What you still owe is not here, because only the payment reaches your connected banks.</p>
+          <div className="row wrap" style={{ marginTop: 8 }}>
+            <Button size="sm" onClick={() => setAdding(l)}>Add the loan by hand</Button>
+            <Button size="sm" onClick={() => setConnecting(true)}>Connect the lender</Button>
+            <Button size="sm" look="quiet" disabled={ignore.isPending} onClick={() => ignore.mutate([l.type])}>Don't show this</Button>
+          </div>
+          <ErrorNote error={ignore.error} />
+        </div>
+      ))}
+      {adding && <AddAccount onClose={() => setAdding(null)} start={{ name: adding.merchant, kind: 'loan', subtype: loanSubtype[adding.type] }} />}
+      {connecting && <ConnectBank onClose={() => setConnecting(false)} />}
+    </>
+  )
+}
 
 export function Debts() {
   const { go } = useNav()
@@ -48,7 +76,7 @@ export function Debts() {
   if (!all || !terms.data) return <Page title="Debts"><ErrorNote error={query.error ?? terms.error} /></Page>
 
   const debts = all.filter((d) => d.owed > 0).sort((a, b) => b.owed - a.owed)
-  if (!debts.length) return <Page title="Debts"><ErrorNote error={query.error} /><Panel><Empty title="Nothing owed" action={<Button onClick={() => go('accounts')}>Go to accounts</Button>}>Connect a card or a loan, or add one by hand, and its balance, rate and due date will show here.</Empty></Panel></Page>
+  if (!debts.length) return <Page title="Debts"><ErrorNote error={query.error} /><UnseenLoans /><Panel><Empty title="Nothing owed" action={<Button onClick={() => go('accounts')}>Go to accounts</Button>}>Connect a card or a loan, or add one by hand, and its balance, rate and due date will show here.</Empty></Panel></Page>
 
   const { chosen, ours, other, least } = plan
   const type = (id: string, patch: DebtTerms[string]) => store({ ...typed, [id]: { ...typed[id], ...patch } })
@@ -66,6 +94,7 @@ export function Debts() {
   return (
     <Page title="Debts">
       <ErrorNote error={query.error} />
+      <UnseenLoans />
       <Panel>
         <div className="an-lead">
           <div className="an-side">

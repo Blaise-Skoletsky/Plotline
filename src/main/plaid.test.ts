@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { tidyName } from './plaid-map'
@@ -279,16 +279,16 @@ describe('connecting and removing a bank', () => {
   })
 
   it('keeps made-up banks in a file of their own, apart from real accounts', async () => {
-    const { core, dataDir, plaid } = await connected()
+    const { core, plaid } = await connected()
     expect(await core.listConnections()).toHaveLength(1)
-    writeFileSync(join(dataDir, '.env'), 'PLAID_CLIENT_ID=test-client\nPLAID_SECRET=test-secret-value\nPLAID_ENV=production\n')
+    await core.savePlaidKeys({ clientId: 'test-client', secret: 'real-secret-value' })
     expect(await core.listConnections()).toEqual([])
     expect((await core.listTransactions({})).total).toBe(0)
     const before = plaid.requests.length
     expect(await core.sync()).toMatchObject({ connections: 0 })
     expect(plaid.requests).toHaveLength(before)
     await expect(core.connectSandboxBank()).rejects.toThrow('sandbox')
-    writeFileSync(join(dataDir, '.env'), 'PLAID_CLIENT_ID=test-client\nPLAID_SECRET=test-secret-value\nPLAID_ENV=sandbox\n')
+    await core.savePlaidKeys({ clientId: 'test-client', secret: 'test-secret-value' })
     expect(await core.listConnections()).toHaveLength(1)
   })
 
@@ -300,15 +300,43 @@ describe('connecting and removing a bank', () => {
     expect(plaid.count('/item/public_token/exchange')).toBe(0)
   })
 
-  it('says which file needs the keys, and never shows a key', async () => {
-    const { core, dataDir } = start({ keys: false })
-    expect(core.getStatus()).toMatchObject({ plaid: { configured: false } })
-    await expect(core.connectSandboxBank()).rejects.toThrow(join(dataDir, '.env'))
+  it('takes keys on the screen, after Plaid accepts them, and never shows one', async () => {
     const plaid = new FakePlaid()
-    plaid.fail('/sandbox/public_token/create', 'INVALID_API_KEYS')
-    const error = await Promise.resolve(start({ fetch: plaid.fetch }).core.connectSandboxBank()).catch((e: Error) => e)
-    expect(String(error)).toMatch(/did not accept the keys/)
-    expect(JSON.stringify(error, Object.getOwnPropertyNames(error))).not.toContain('test-secret-value')
+    const harness = start({ fetch: plaid.fetch, keys: false }), { core } = harness
+    expect(core.getStatus()).toMatchObject({ plaid: { environment: null, readableFile: null } })
+    await expect(core.connectSandboxBank()).rejects.toThrow('Settings')
+    const error = await Promise.resolve(core.savePlaidKeys({ clientId: 'test-client', secret: 'wrong-secret' })).catch((e: Error) => e)
+    expect(String(error)).toMatch(/did not accept these keys/)
+    expect(JSON.stringify(error, Object.getOwnPropertyNames(error))).not.toContain('wrong-secret')
+    plaid.fail('/institutions/get', ...Array<string>(6).fill('OFFLINE'))
+    await expect(core.savePlaidKeys({ clientId: 'test-client', secret: 'real-secret-value' })).rejects.toThrow('Could not reach Plaid')
+    expect(core.getStatus()).toMatchObject({ plaid: { environment: null } })
+    plaid.failures.clear()
+    const saved = await core.savePlaidKeys({ clientId: ' test-client ', secret: ' real-secret-value\n' })
+    expect(saved.plaid).toEqual({ environment: 'production', readableFile: null })
+    expect(JSON.stringify(saved)).not.toContain('secret-value')
+    expect(harness.restart().getStatus()).toMatchObject({ plaid: { environment: 'production' } })
+  })
+
+  it('does not add a bank that is already here, or ask Plaid for its login', async () => {
+    const plaid = new FakePlaid()
+    const { core } = start({ fetch: plaid.fetch, keys: false })
+    await core.savePlaidKeys({ clientId: 'test-client', secret: 'real-secret-value' })
+    plaid.pages.set('', { next_cursor: 'c1', added: [purchase('a', 40, 'Books')] })
+    const signedIn = (accounts: object[]) => { plaid.linkSessions = [{ link_session_id: 's', finished_at: 'now', results: { item_add_results: [{ public_token: 'p', accounts, institution: { name: 'First Platypus Bank', institution_id: 'ins_1' } }] } }] }
+    signedIn([{ id: 'x', name: 'checking', mask: '0000' }])
+    expect(await core.getConnectionsUsed()).toEqual({ used: 0, limit: 10 })
+    expect(await core.connectBank()).toEqual({ type: 'connected', institution: 'First Platypus Bank' })
+    expect(await core.connectBank()).toEqual({ type: 'duplicate', institution: 'First Platypus Bank' })
+    expect(plaid.count('/item/public_token/exchange')).toBe(1)
+    expect(await core.listConnections()).toHaveLength(1)
+    // Someone else's login at the same bank.
+    plaid.accounts = [account('theirs', 'depository', 'checking', 5)]
+    signedIn([{ id: 'y', name: 'checking', mask: '7777' }])
+    expect(await core.connectBank()).toMatchObject({ type: 'connected' })
+    expect(await core.getConnectionsUsed()).toEqual({ used: 2, limit: 10 })
+    for (const { id } of await core.listConnections()) await core.removeConnection(id)
+    expect(await core.getConnectionsUsed()).toEqual({ used: 2, limit: 10 })
   })
 
   it('removes the bank at Plaid and its data here, or nothing when Plaid is out of reach', async () => {

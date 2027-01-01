@@ -68,6 +68,19 @@ describe('what is on disk', () => {
   })
 })
 
+describe('Plaid keys', () => {
+  it('moves from the readable file into the encrypted settings, and works once that file is gone', async () => {
+    const harness = await withBank(), file = join(harness.dataDir, '.env')
+    expect(harness.core.getStatus()).toMatchObject({ plaid: { environment: 'sandbox', readableFile: file } })
+    for (const part of ['test-client', 'test-secret-value']) expect(onDisk(harness.dataDir)).not.toContain(part)
+    await harness.core.deleteReadableKeys()
+    expect(existsSync(file)).toBe(false)
+    const core = harness.restart()
+    expect(core.getStatus()).toMatchObject({ plaid: { environment: 'sandbox', readableFile: null } })
+    expect(await core.sync()).toMatchObject({ connections: 1, errors: [] })
+  })
+})
+
 describe('the app password', () => {
   it('closes everything until it is typed, also after a restart', async () => {
     const harness = await withBank()
@@ -136,7 +149,7 @@ describe('another computer', () => {
 })
 
 describe('deleting everything', () => {
-  it('disconnects the banks first, then leaves no data and keeps the Plaid keys', async () => {
+  it('disconnects the banks first, then leaves no data and no Plaid keys', async () => {
     const harness = await withBank()
     harness.plaid.fail('/item/remove', 'OFFLINE', 'OFFLINE', 'OFFLINE')
     expect(await harness.core.deleteEverything({ anyway: false })).toEqual({ type: 'still connected', banks: ['First Platypus Bank'] })
@@ -144,10 +157,10 @@ describe('deleting everything', () => {
     harness.plaid.fail('/item/remove')
     expect(await harness.core.deleteEverything({ anyway: false })).toEqual({ type: 'deleted' })
     expect(harness.plaid.requests.at(-1)).toMatchObject({ path: '/item/remove', body: { access_token: 'access-1' } })
-    expect(await harness.core.getStatus()).toMatchObject({ profile: 'demo', plaid: { configured: true } })
+    expect(await harness.core.getStatus()).toMatchObject({ profile: 'demo', plaid: { environment: null } })
     await harness.core.setProfile('live')
     expect(await harness.core.listAccounts()).toEqual([])
-    expect(existsSync(join(harness.dataDir, '.env'))).toBe(true)
+    expect(existsSync(join(harness.dataDir, '.env'))).toBe(false)
   })
 })
 
