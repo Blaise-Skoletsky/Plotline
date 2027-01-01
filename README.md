@@ -30,7 +30,7 @@ The pictures show the made-up person from the demo.
 
 ## Install it
 
-1. Download the newest `Plotline Setup` file from [Releases](https://github.com/Blaise-Skoletsky/Plotline/releases). If the page is empty, the first download is not out yet, and you can [build it yourself](#build-it-yourself).
+1. Download the `Plotline-Setup` file from the [newest release](https://github.com/Blaise-Skoletsky/Plotline/releases/latest). It is under **Assets**.
 2. Open the file. Windows may say "Windows protected your PC", because the installer is not signed by a registered publisher. If you got the file from the page above, choose **More info**, then **Run anyway**.
 3. Plotline opens on demo data.
 
